@@ -11,6 +11,12 @@
    401(k) Agent Manual. Both live in Firestore behind isActive() — see
    library-data.js for why they are not static files.
 
+   Carlos, 2 Nov '26: the top of the page is no longer one brief. It holds
+   everything uploaded in the last seven days whatever shelf it belongs to,
+   and each document drops back to its own shelf when its week is up. A
+   document is only ever listed once. thisWeek() in library-data.js has the
+   rule and the reasons.
+
    ── Why a document opens in its own tab ──────────────────────
    Not an iframe. Each of these pages is a designed whole: the Weekly
    runs its own reading-progress bar and hover glossary, and the 401(k)
@@ -44,8 +50,7 @@ window.RWG = window.RWG || {};
 
   const st = { rows: null, loading: false, err: '', busy: {}, picked: null };
 
-  const DAY = 86400000;
-  const isNew = (r) => r.publishedAt && (Date.now() - r.publishedAt) < 7 * DAY;
+  const isNew = (r) => LIB().isFresh(r);
 
   /* The sidebar is drawn by the kernel on a full render, and renderMain()
      — what a module normally calls — repaints only the main panel. So the
@@ -118,8 +123,8 @@ window.RWG = window.RWG || {};
     /* Recorded on the click, not on a successful load: the question the
        flag answers is "have you been to this yet", and a reader whose tab
        was eaten by a pop-up blocker has still been told it is there.
-       Marking an older edition is harmless — only the newest one is ever
-       asked about. */
+       Marking an older edition is harmless — only what is on This week is
+       ever asked about. */
     LIB().markSeen(id);
     setTimeout(paintBadge, 0);
 
@@ -153,7 +158,12 @@ window.RWG = window.RWG || {};
   function docRow(r, big) {
     const badge = isNew(r) ? '<span class="lib-new">New</span>' : '';
     const by = r.publishedByName ? 'Posted by ' + esc(r.publishedByName) : '';
-    const meta = [longDate(r.date), sizeLabel(r.bytes), by].filter(Boolean).join(' · ');
+    /* The big rows are This week, where the shelves are mixed, and a special
+       edition sits among Weeklies in Earlier editions. Both need to say what
+       they are. A Weekly's title already does. */
+    const mixed = (big || r.section === 'special') && r.section !== 'weekly';
+    const kind = mixed ? (LIB().SECTIONS[r.section] || {}).label : '';
+    const meta = [kind, longDate(r.date), sizeLabel(r.bytes), by].filter(Boolean).join(' · ');
     const del = isAdmin()
       ? `<button class="btn btn-sm btn-quiet lib-del" data-action="lib-remove" data-id="${esc(r.id)}"
            title="Remove from the Library">Remove</button>` : '';
@@ -182,10 +192,13 @@ window.RWG = window.RWG || {};
       return `<div class="card"><p class="list-hint">Opening the Library…</p></div>`;
 
     const rows = st.rows || [];
-    const weekly = rows.filter(r => r.section === 'weekly');
-    const training = rows.filter(r => r.section === 'training');
-    const latest = weekly[0];
-    const earlier = weekly.slice(1);
+    const top = LIB().thisWeek(rows);
+    const below = (section) => rows.filter(r => r.section === section && top.indexOf(r) === -1);
+    const earlier = below('weekly').concat(below('special'))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const training = below('training');
+    // Every course may be on This week at once; that is not "no training".
+    const noTraining = !rows.some(r => r.section === 'training');
 
     /* The partner shelf. list() hands an agent nothing from it — the query
        is never made — so this is empty for them and the shelf below is not
@@ -215,17 +228,17 @@ window.RWG = window.RWG || {};
       </div>
       ${err}
 
-      ${shelf('This week', latest ? '' : null,
-        latest ? docRow(latest, true) : '',
+      ${shelf('This week', 'The newest brief, and anything else published in the last seven days',
+        top.map(r => docRow(r, true)).join(''),
         'No brief has been published yet. Sunday’s will appear here.')}
 
       ${earlier.length ? shelf('Earlier editions',
         earlier.length + (earlier.length === 1 ? ' edition' : ' editions') + ' kept, newest first',
         earlier.map(r => docRow(r)).join(''), '') : ''}
 
-      ${shelf('Training', 'Agent courses and manuals',
+      ${training.length || noTraining ? shelf('Training', 'Agent courses and manuals',
         training.map(r => docRow(r)).join(''),
-        'No training has been published yet.')}
+        'No training has been published yet.') : ''}
 
       ${isAdmin() ? shelf('EOS Weekly Reports',
         'Partners only · the Monday agenda and last week’s numbers',
@@ -259,11 +272,12 @@ window.RWG = window.RWG || {};
         <div class="field-group"><label class="lbl">Shelf</label>
           <select id="lib-section">
             <option value="weekly">The Resilient Weekly</option>
+            <option value="special">Special Edition</option>
             <option value="training">Training</option>
             <option value="eos">EOS Weekly Reports — partners only</option>
           </select>
           <div class="cell-sub mt-8">EOS reports go on a shelf only partners can open. Everything
-            on the other two shelves is read by the whole firm.</div></div>
+            on the other shelves is read by the whole firm.</div></div>
         <div class="field-group"><label class="lbl">Title</label>
           <input id="lib-title" type="text" placeholder="The Resilient Weekly"></div>
         <div class="field-group"><label class="lbl">Date</label>
@@ -311,7 +325,12 @@ window.RWG = window.RWG || {};
         // A sensible title, offered not imposed.
         if (title && !title.value) {
           const doc = /<title[^>]*>([\s\S]{0,140}?)<\/title>/i.exec(html);
-          if (doc) title.value = doc[1].replace(/\s+/g, ' ').split(/\s+[—–|]\s+/)[0].trim();
+          if (doc) {
+            // A textarea decodes the &middot; a <title> may carry, and runs nothing.
+            const raw = document.createElement('textarea');
+            raw.innerHTML = doc[1];
+            title.value = raw.value.replace(/\s+/g, ' ').split(/\s+[—–|·]\s+/)[0].trim();
+          }
         }
       };
       fr.onerror = () => { if (note) note.textContent = 'That file could not be read.'; };
@@ -325,6 +344,15 @@ window.RWG = window.RWG || {};
     const val = (id) => { const e = document.getElementById(id); return e ? e.value : ''; };
 
     if (!st.picked) return show('Choose a file first — and if you already did, it was too large to publish.');
+
+    /* A Weekly's id is its date alone, which is what lets a corrected brief
+       replace itself. The same date under a DIFFERENT title is not a
+       correction, it is a second document about to erase the first. */
+    const title = val('lib-title').trim();
+    const clash = (st.rows || []).find(r => r.id === LIB().idFor(val('lib-section'), val('lib-date'), title));
+    if (title && clash && clash.title !== title && !confirm(
+      'This would replace “' + clash.title + '”, which is on that shelf with the same date.\n\n' +
+      'If this is a separate document, press Cancel and choose Special Edition.')) return;
 
     const btn = document.querySelector('[data-action="lib-save"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Publishing…'; }

@@ -57,11 +57,18 @@ RWG.library = (function () {
 
      The EOS pack is the reason this exists. It names who did not file, which
      cases are stalled and whose desk they sit on: management's read of the
-     week, not the firm's. */
+     week, not the firm's.
+
+     `special` is its own shelf rather than a Weekly under another title, for
+     two reasons. A Weekly's id is its date alone, so a special edition dated
+     the same day as the brief would silently replace it. And latestWeekly()
+     means the Sunday brief: a Monday special on that shelf would take over
+     the Home card under the Weekly's name. */
   const SECTIONS = {
     weekly:   { label: 'The Resilient Weekly', order: 1 },
-    training: { label: 'Training',             order: 2 },
-    eos:      { label: 'EOS Weekly Reports',   order: 3, admin: true }
+    special:  { label: 'Special Edition',      order: 2 },
+    training: { label: 'Training',             order: 3 },
+    eos:      { label: 'EOS Weekly Reports',   order: 4, admin: true }
   };
   const adminSection = (s) => !!(SECTIONS[s] && SECTIONS[s].admin);
 
@@ -82,9 +89,11 @@ RWG.library = (function () {
 
   /* A weekly edition is identified by its date and a course by its name:
      re-publishing Sunday's brief after fixing a typo should replace
-     Sunday's brief. */
+     Sunday's brief. A special edition takes both, so it can share a date
+     with the brief, or with another special, without replacing either. */
   function idFor(section, date, title) {
     if (section === 'weekly') return 'weekly__' + String(date || '').slice(0, 10);
+    if (section === 'special') return 'special__' + String(date || '').slice(0, 10) + '__' + slug(title);
     if (section === 'eos')    return EOS_PREFIX + String(date || '').slice(0, 10) + '__' + slug(title);
     return 'training__' + slug(title);
   }
@@ -136,6 +145,34 @@ RWG.library = (function () {
   // Home's card and the sidebar's New flag both hang off latestWeekly, which
   // is section-scoped — so an EOS publish never raises a flag for the firm.
 
+  /* ── This week ─────────────────────────────────────────────
+     Carlos, 2 Nov '26: a special edition and the newsletter in the same week
+     pushed one of them down to Earlier editions. "Anything uploaded this
+     week" should stay in the top section, trainings too, "so that the team
+     notices that these are new."
+
+     Seven days from the upload rather than a calendar week, on purpose. The
+     firm's Mon-Sun week would drop a Sunday brief the morning the team
+     arrives to read it, and any fixed cut leaves a Friday upload one working
+     day on top. Seven days gives everything the same run, and it is the same
+     test as the New badge, so the two can never disagree.
+
+     The newest Weekly stays whatever its age: a brief running late should
+     not leave the top of the page empty on a Monday.
+
+     Partner shelves are left out. They have their own "this week" further
+     down the page, and a partner's top shelf should match the team's. */
+  const NEW_FOR = 7 * 24 * 60 * 60 * 1000;
+  const isFresh = (r) => !!r.publishedAt && (Date.now() - r.publishedAt) < NEW_FOR;
+
+  function thisWeek(all) {
+    const shelf = all || [];
+    const newest = shelf.filter(r => r.section === 'weekly')[0];
+    return shelf
+      .filter(r => !adminSection(r.section) && (r === newest || isFresh(r)))
+      .sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0));
+  }
+
   /* ── Read, and how long that stays interesting ─────────────
      Kept in localStorage, like the home layout and the morning
      reminder: it is one person's own place in one browser, nobody else
@@ -159,7 +196,7 @@ RWG.library = (function () {
     try {
       const m = seenMap();
       m[id] = Date.now();
-      /* Only the newest edition is ever asked about, so the rest is
+      /* Only what is on This week is ever asked about, so the rest is
          history nobody reads. Trimmed to the last 40 so a weekly brief
          cannot grow this entry without limit for years. */
       const keys = Object.keys(m).sort((a, b) => m[b] - m[a]).slice(0, 40);
@@ -169,17 +206,19 @@ RWG.library = (function () {
     } catch (e) { /* private windows have no localStorage; the flag just stays up */ }
   }
 
-  /* Is the newest brief still worth flagging?
-       never opened      -> yes, however long it has been there
+  /* Is anything on This week still worth flagging?
+       never opened      -> yes, for as long as it is on that shelf
        opened < 24h ago  -> yes, still this week's
        opened > 24h ago  -> no
-     Only the weekly is asked about. Training does not arrive on a
-     schedule, so a permanent flag on it would become furniture. */
+     Asking about the whole shelf is what lets a new training raise the flag.
+     It cannot become furniture: a document that nobody opens still leaves
+     the shelf after seven days. */
   function isUnread() {
-    const r = latestWeekly();
-    if (!r) return false;
-    const at = seenMap()[r.id];
-    return !at || (Date.now() - at) < SEEN_GRACE;
+    const seen = seenMap();
+    return thisWeek(rows).some(r => {
+      const at = seen[r.id];
+      return !at || (Date.now() - at) < SEEN_GRACE;
+    });
   }
 
   function page(id) {
@@ -225,9 +264,21 @@ RWG.library = (function () {
        would have to be redone; this way the row that makes a document
        appear on the shelf is only written once the document itself is
        safely there. The reverse order could put a title on the shelf
-       with nothing behind it. */
-    return db().collection(docsOf(id)).doc(id).set({ html: String(html), bytes: bytes })
-      .then(() => db().collection(catalogueOf(id)).doc(id).set(row))
+       with nothing behind it.
+
+       Publishing over an existing document keeps its original publishedAt,
+       because that stamp decides what sits on This week. Restoring the footer
+       on a two-month-old brief replaces the page; it is not news, and should
+       not put that brief back on top flagged New. To bring something back as
+       new, remove it and publish it again, which starts the stamp over. */
+    const catalogue = db().collection(catalogueOf(id)).doc(id);
+    return catalogue.get()
+      .then(prior => {
+        const first = prior.exists && prior.data().publishedAt;
+        if (first) { row.publishedAt = first; row.republishedAt = Date.now(); }
+      })
+      .then(() => db().collection(docsOf(id)).doc(id).set({ html: String(html), bytes: bytes }))
+      .then(() => catalogue.set(row))
       .then(() => { forget(); return Object.assign({ id: id }, row); });
   }
 
@@ -242,6 +293,6 @@ RWG.library = (function () {
 
 
   return { list, page, publish, remove, idFor, bytesOf, MAX_BYTES, SECTIONS, adminSection,
-           cached, warm, latestWeekly, forget,
+           cached, warm, latestWeekly, thisWeek, isFresh, forget,
            markSeen, isUnread, seenMap, SEEN_GRACE };
 })();
