@@ -414,6 +414,7 @@ input[type=checkbox]:disabled,input[type=radio]:disabled{cursor:not-allowed;}
 .pill-soft{background:rgba(14,36,64,.05);color:var(--muted);padding:3px 9px;border-radius:7px;font-size:12px;font-weight:600;white-space:nowrap;}
 .chip-callback{background:rgba(178,58,72,.12);color:var(--bad);border:1px solid rgba(178,58,72,.4);}
 .chip-clicked{background:rgba(14,36,64,.07);color:var(--navy);border:1px solid rgba(14,36,64,.25);}
+.chip-comeback{background:rgba(194,161,77,.18);color:#6B5212;border:1px solid rgba(194,161,77,.6);}
 
 /* ============================================================
    Filter / sort toolbar (agent)

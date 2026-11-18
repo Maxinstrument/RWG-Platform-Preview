@@ -26,7 +26,7 @@ RWG.leadtable = (function () {
   function columnDefs() {
     return {
       name:  { label: 'Lead', dir: 'asc', filterable: false, cmp: (a, b) => D.fullName(a).localeCompare(D.fullName(b)),
-               cell: (l) => `<div class="cell-name">${U.esc(D.fullName(l))}${l.returning ? ` <span class="ret-flag" title="Returning · ${l.seminarCount || 2} seminars">🔁</span>` : ''} ${U.callbackChip(l)}${U.clickedChip(l)}</div><div class="cell-sub">${U.esc(l.employer || '')}</div>` },
+               cell: (l) => `<div class="cell-name">${U.esc(D.fullName(l))}${l.returning ? ` <span class="ret-flag" title="Returning · ${l.seminarCount || 2} seminars">🔁</span>` : ''} ${U.callbackChip(l)}${U.comebackChip(l)}${U.clickedChip(l)}</div><div class="cell-sub">${U.esc(l.employer || '')}</div>` },
       tier:  { label: 'Tier', dir: 'desc', filterable: true, fval: (l) => l._score.tier,
                cmp: (a, b) => tierRank(a) - tierRank(b), cell: (l) => U.tierChip(l._score) },
       score: { label: 'Score', dir: 'desc', filterable: true, fval: (l) => String(l._score.score),
@@ -42,7 +42,9 @@ RWG.leadtable = (function () {
                cmp: (a, b) => RWG.scoring.normPlan(a.planType).localeCompare(RWG.scoring.normPlan(b.planType)), cell: (l) => U.esc(RWG.scoring.normPlan(l.planType)) },
       list:  { label: 'List', dir: 'asc', filterable: true, fval: (l) => l.listName || '(none)',
                cmp: (a, b) => (a.listName || '').localeCompare(b.listName || ''), cell: (l) => `<span class="cell-sub" style="color:var(--ink)">${U.esc(l.listName || '—')}</span>` },
-      returning: { label: 'Returning', dir: 'desc', filterable: true, fval: (l) => l.returning ? 'Returning' : 'First time',
+      // "Signed up again, not called" = came back on a newer list and nobody has reached out since
+      returning: { label: 'Returning', dir: 'desc', filterable: true,
+               fval: (l) => { const c = U.comeback(l); return c && c.open ? 'Signed up again, not called' : (l.returning ? 'Returning' : 'First time'); },
                cmp: (a, b) => ((a.seminarCount || 1) - (b.seminarCount || 1)),
                cell: (l) => l.returning ? `<span class="chip tier-gold" title="${l.seminarCount || 2} seminars">🔁 ×${l.seminarCount || 2}</span>` : '<span class="cell-sub">—</span>' },
       callback: { label: 'Callback', dir: 'desc', filterable: true, fval: (l) => U.isCallback(l) ? 'Callback requested' : 'No',
@@ -182,7 +184,7 @@ RWG.leadtable = (function () {
     return `<div class="lead-row-card${isSel ? ' sel' : ''}" data-action="open-lead" data-id="${l.id}">
       <div class="lrc-top">
         ${checkbox}
-        <div class="lrc-id"><div class="lrc-name">${U.esc(D.fullName(l))}${ret} ${U.callbackChip(l)}${U.clickedChip(l)}</div><div class="cell-sub">${U.esc(l.employer || '—')}</div></div>
+        <div class="lrc-id"><div class="lrc-name">${U.esc(D.fullName(l))}${ret} ${U.callbackChip(l)}${U.comebackChip(l)}${U.clickedChip(l)}</div><div class="cell-sub">${U.esc(l.employer || '—')}</div></div>
         ${U.tierChip(s)}
       </div>
       <div class="lrc-grid">

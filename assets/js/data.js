@@ -415,6 +415,10 @@ RWG.data = (function () {
         if (l) {
           // ── RETURNING: keep the one record, enrich + flag it ──
           summary.returning++;
+          // Remember where they stood when they came back, so the agent can see
+          // "signed up again after a No" (RWG.ui.comeback reads this).
+          const wasNo = /not interested/i.test(l.disposition || '');
+          l.returnedFrom = { at: stamp, stage: l.stage || '', disposition: l.disposition || '', list: list };
           l.seminarCount = (l.seminarCount || 1) + 1;
           l.returning = true;
           l.appearances = l.appearances || [];
@@ -432,6 +436,7 @@ RWG.data = (function () {
             notes.push('pipeline re-opened for another attempt');
           }
           logChange(l, by, [], '🔁 Returning attendee — reappeared on "' + list + '" (now ' + l.seminarCount + ' seminars)'
+            + (wasNo ? ' · had been marked Not Interested, so they came back after a No' : '')
             + (converted ? ' · already converted, left as-is' : '') + (notes.length ? ' · ' + notes.join(' · ') : ''));
           register(pk, ek, l);
           ops.push({ ref: db().collection('leads').doc(l.id), data: stripLead(l) });

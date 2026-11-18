@@ -14,6 +14,7 @@ RWG.views.agent = (function () {
         <span class="lc-name">${U.esc(D.fullName(l))}${l.returning ? ` <span title="Returning · ${l.seminarCount || 2} seminars">🔁</span>` : ''}</span>
         ${U.tierChip(s)}
       </div>
+      ${U.comebackChip(l) ? `<div style="margin:2px 0 4px">${U.comebackChip(l)}</div>` : ''}
       <div class="lc-meta">
         <span>${l.age != null ? l.age + ' yrs' : '—'}</span>
         <span>${l.yos != null ? l.yos + ' YOS' : '—'}</span>
@@ -60,6 +61,9 @@ RWG.views.agent = (function () {
     const callbacks = leads.filter(l => liveStage(l) && ((l.callbackAt && l.callbackAt <= endToday) || (!l.callbackAt && l.disposition === 'Call Back')))
       .sort((a, b) => (a.callbackAt || Infinity) - (b.callbackAt || Infinity));
     const fresh = leads.filter(l => l.stage === 'New').sort((a, b) => b._score.score - a._score.score);
+    // Came back on a newer list and nobody has reached out since. "After a No" first.
+    const comebacks = leads.map(l => ({ l, c: U.comeback(l) })).filter(x => x.c && x.c.open)
+      .sort((a, b) => (b.c.afterNo - a.c.afterNo) || (b.l._score.score - a.l._score.score)).map(x => x.l);
 
     const apptRow = (l) => `<div class="lead-card" data-action="open-lead" data-id="${l.id}" style="cursor:pointer">
         <div class="lc-top"><span class="lc-name">${U.esc(D.fullName(l))}</span>${U.tierChip(l._score)}</div>
@@ -81,6 +85,7 @@ RWG.views.agent = (function () {
 
     return block('Upcoming appointments', '#C2A14D', appts, apptRow, 'No appointments booked yet — go set some!')
       + block('Callbacks due', '#B0691F', callbacks, cbRow, 'No callbacks due. Nice and clear.')
+      + block('Signed up again: call these', '#C2A14D', comebacks, leadCard, 'Nobody is waiting on a call after signing up again.')
       + block('Fresh leads to work (best first)', '#2E7D5B', fresh.slice(0, 8), leadCard, 'No new leads — nice work clearing them!');
   }
 

@@ -105,15 +105,21 @@ RWG.views.drawer = function (leadId, opts) {
 
   const appLines = (l.appearances || []).slice().sort((a, b) => a.at - b.at)
     .map(ap => `<div class="cell-sub">• ${U.esc(ap.listName || 'List')} — ${U.fmtRelative(ap.at)}</div>`).join('');
+  // The seminar comes from the banner the list builder writes into Notes:
+  // "CALLBACK REQUESTED: asked us to call ... (November 2026 seminar)."
+  const cbSeminar = ((l.notes || '').match(/CALLBACK REQUESTED[^(]*\(([^)]+)\)/) || [])[1];
   const callbackBanner = U.isCallback(l) ? `
     <div class="card tight" style="background:rgba(178,58,72,.08);border-color:rgba(178,58,72,.5);margin-bottom:14px">
       <div style="font-weight:700;color:var(--bad)">${U.icon('phone','ic-inline')} Callback requested</div>
-      <div class="cell-sub" style="margin:4px 0 0">This person asked us to call them to schedule an appointment (June 2026 seminar). Reach out to them first.</div>
+      <div class="cell-sub" style="margin:4px 0 0">This person asked us to call them to schedule an appointment${cbSeminar ? ` (${U.esc(cbSeminar)})` : ''}. Reach out to them first.</div>
     </div>` : '';
+  const cb = U.comeback(l);
   const returningBanner = l.returning ? `
     <div class="card tight" style="background:rgba(194,161,77,.1);border-color:rgba(194,161,77,.5);margin-bottom:14px">
-      <div style="font-weight:700;color:var(--navy)">🔁 Returning attendee · ${l.seminarCount || 2} seminars</div>
-      <div class="cell-sub" style="margin:4px 0 6px">This person was already in your database before this list — they keep showing up, so they're worth a tailored approach. Their full call history is below.</div>
+      <div style="font-weight:700;color:var(--navy)">🔁 ${cb && cb.open ? `${cb.afterNo ? 'Came back after a No' : 'Signed up again'} · ${U.esc(U.fmtDate(cb.at))}` : 'Returning attendee'} · ${l.seminarCount || 2} seminars</div>
+      <div class="cell-sub" style="margin:4px 0 6px">${cb && cb.open
+        ? `They came back on <b>${U.esc(cb.listName || 'a new list')}</b> and nobody has reached out since. That is your reason to call: open with "I saw you signed up again."${cb.afterNo ? ' They had been marked <b>Not Interested</b>, and they came back anyway, so treat them as warm again.' : ''}`
+        : 'This person was already in your database before this list — they keep showing up, so they\'re worth a tailored approach. Their full call history is below.'}</div>
       ${appLines}
     </div>` : '';
 
@@ -150,7 +156,7 @@ RWG.views.drawer = function (leadId, opts) {
     <div class="drawer-head">
       <div class="dh-top">
         <div>
-          <div class="tag-row mb-8">${U.tierChip(s, true)} ${U.stageChip(l.stage)} ${U.callbackChip(l)} ${U.clickedChip(l)}</div>
+          <div class="tag-row mb-8">${U.tierChip(s, true)} ${U.stageChip(l.stage)} ${U.callbackChip(l)} ${U.comebackChip(l)} ${U.clickedChip(l)}</div>
           <h2>${U.esc(D.fullName(l))}</h2>
           <div class="dh-sub">${U.esc(l.employer || '')}${owner ? ' · ' + U.esc(owner.name) : ''}</div>
         </div>

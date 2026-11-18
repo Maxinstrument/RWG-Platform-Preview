@@ -77,6 +77,31 @@ RWG.ui = (function () {
       : '';
   }
 
+  // Signed up again: a returning lead's latest reappearance on an uploaded list,
+  // and whether anyone has reached out since (a call, voicemail, text or email is
+  // an activity). `open` = came back and nobody has called yet, so there is a
+  // fresh reason to call. Once an agent logs outreach the chip clears itself.
+  // `afterNo` = they had been marked Not Interested when they came back. The
+  // importer records that in l.returnedFrom; for older imports we fall back to
+  // the current disposition, which is the same thing while nobody has called.
+  const BOOKED = ['Appointment Set', 'Appointment Kept', 'Opportunity Opened'];
+  function comeback(l) {
+    if (!l || !l.returning || !(l.appearances || []).length) return null;
+    const last = l.appearances.reduce((a, b) => ((b.at || 0) > (a.at || 0) ? b : a));
+    const at = last.at || 0;
+    const calledSince = (l.activities || []).filter(a => (a.at || 0) > at).length;
+    const rf = l.returnedFrom && l.returnedFrom.at === at ? l.returnedFrom : null;
+    const prev = rf ? rf.disposition : (calledSince ? '' : (l.disposition || ''));
+    return { at, listName: last.listName || '', calledSince, afterNo: /not interested/i.test(prev || ''),
+             open: calledSince === 0 && !BOOKED.includes(l.stage) };
+  }
+  function comebackChip(l) {
+    const c = comeback(l);
+    if (!c || !c.open) return '';
+    const label = c.afterNo ? 'Came back after a No' : 'Signed up again';
+    return `<span class="chip chip-comeback" title="Signed up again on ${esc(fmtDate(c.at))} (${esc(c.listName)}). Nobody has reached out since, so that is the reason to call.">🔁 ${label}</span>`;
+  }
+
   function ring(percent, big, small) {
     const r = 54, c = 2 * Math.PI * r, off = c * (1 - Math.min(1, percent / 100));
     return `<div class="ring"><svg width="128" height="128" viewBox="0 0 128 128">
@@ -912,7 +937,7 @@ RWG.ui = (function () {
     if (!arr.length) delete st.colf[key];
   }
 
-  return { esc, money, moneyK, initials, fmtDate, fmtDateTime, fmtRelative, avatar, tierChip, scoreBar, stageChip, isCallback, callbackChip, isClickedNoSignup, clickedChip, ring, toast, tierFill, csvCell, toCSV, downloadCSV, stampName, icon, ICON_PATHS,
+  return { esc, money, moneyK, initials, fmtDate, fmtDateTime, fmtRelative, avatar, tierChip, scoreBar, stageChip, isCallback, callbackChip, isClickedNoSignup, clickedChip, comeback, comebackChip, ring, toast, tierFill, csvCell, toCSV, downloadCSV, stampName, icon, ICON_PATHS,
     cleanHtml, noteHtml, noteEditor, noteRead, noteText, dateStamp, dateQuick, relAction, relIcon,
     pickerHtml, pickerInit, pickerValue, pickerRec, pickerMounted, pickerSettle, pickResolve, pickSearch,
     sheetApply, sheetHead, sheetChips, sheetSort, sheetTick, sheetValues };
