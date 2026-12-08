@@ -2002,3 +2002,64 @@ button.chip.cs-task:focus-visible{outline:none;box-shadow:0 0 0 2px var(--card),
 #ds-print .ds-lines div{height:22px;border-bottom:.5pt solid #C9C1AE}
 #ds-print .ds-foot{margin-top:12px;padding-top:6px;border-top:1px solid #C2A14D;font-size:9pt;color:#2B2F36}
 #ds-print .ds-foot span{display:block;color:#5C6B7E;margin-top:2px;font-size:8.5pt}
+
+/* ── Holiday cards ────────────────────────────────────────────
+   One shared list for the season's handwritten cards. The intro says
+   the assignment and the deadline; the add window does the real work,
+   so most of what is here dresses its lookup and duplicate warnings. */
+.hc-intro{display:flex;gap:var(--s4);align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:var(--s4);}
+.hc-intro-main{flex:1 1 420px;min-width:0;}
+.hc-intro h3{font-family:'Fraunces',Georgia,serif;font-weight:500;font-size:20px;color:var(--navy);margin:0 0 6px;}
+.hc-intro p{margin:0;max-width:72ch;color:var(--muted);font-size:13.5px;line-height:1.55;}
+.hc-intro-side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none;}
+@media (max-width:760px){ .hc-intro-side{align-items:stretch;width:100%;} }
+.hc-due{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:20px;font-size:12.5px;font-weight:700;
+  background:var(--tier-gold-bg);color:var(--gold-ink);border:1px solid rgba(194,161,77,.45);white-space:nowrap;}
+.hc-due.soon{background:var(--tier-medium-bg);color:var(--tier-medium);border-color:rgba(176,105,31,.35);}
+.hc-due.late{background:rgba(178,58,72,.08);color:var(--bad);border-color:rgba(178,58,72,.35);}
+.hc-tally{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.7;}
+.hc-tally b{color:var(--navy);}
+.hc-tally .zero,.hc-tally .zero b{color:var(--bad);}
+.hc-stat-click{cursor:pointer;transition:border-color .15s;}
+.hc-stat-click:hover{border-color:var(--gold);}
+.hc-table{max-height:none;}
+.hc-crm{font-size:9.5px;font-weight:700;letter-spacing:.05em;color:var(--gold-ink);background:var(--tier-gold-bg);
+  border-radius:5px;padding:1px 5px;margin-left:7px;vertical-align:2px;}
+.hc-fu{color:var(--navy);font-weight:600;}
+.hc-st{cursor:pointer;font-family:inherit;line-height:1.4;}
+.hc-st.listed{background:rgba(14,36,64,.05);color:var(--muted);border:1px solid var(--line-strong);}
+.hc-st.written{background:var(--tier-medium-bg);color:var(--tier-medium);border:1px solid rgba(176,105,31,.3);}
+.hc-st.mailed{background:var(--tier-high-bg);color:var(--tier-high);border:1px solid rgba(46,125,91,.3);}
+.hc-st:hover{filter:brightness(.96);}
+.hc-st:focus-visible{outline:none;box-shadow:var(--focus);}
+/* the add window */
+.hc-suggest.pick-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:320px;}
+.hc-sug-warn{color:var(--bad) !important;font-weight:600;}
+.hc-link{display:inline-flex;align-items:center;gap:8px;margin-top:7px;padding:3px 5px 3px 10px;border-radius:20px;
+  font-size:12px;font-weight:600;color:var(--gold-ink);background:var(--tier-gold-bg);border:1px solid rgba(194,161,77,.4);}
+.hc-opt{font-weight:500;color:var(--muted);text-transform:none;letter-spacing:0;}
+.hc-addr{display:grid;grid-template-columns:2fr 1fr;gap:var(--s2);margin-bottom:var(--s2);}
+.hc-addr3{display:grid;grid-template-columns:2fr 64px 1fr;gap:var(--s2);}
+.hc-state{text-transform:uppercase;}
+@media (max-width:600px){ .hc-addr,.hc-addr3{grid-template-columns:1fr;} }
+.hc-dup{border:1px solid var(--line-strong);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:var(--field);}
+.hc-dup.block{border-color:rgba(178,58,72,.4);background:rgba(178,58,72,.05);}
+.hc-dup.warn{border-color:rgba(176,105,31,.4);background:var(--tier-medium-bg);}
+.hc-dup-t{font-size:13.5px;color:var(--ink);margin-bottom:3px;}
+.hc-dup-t b{color:var(--navy);}
+.hc-dup-why{margin-top:4px;font-style:italic;white-space:normal;}
+.hc-dup-acts{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap;}
+.hc-dup-note{font-size:12.5px;color:var(--bad);margin:0 0 14px;font-weight:600;}
+.hc-ack{display:flex;gap:9px;align-items:center;font-size:13px;color:var(--ink);margin:0 0 14px;cursor:pointer;}
+.hc-ack input{width:16px;height:16px;accent-color:var(--gold);flex:none;}
+/* the table: long text wraps to two lines so Status stays on a laptop screen */
+.hc-table td.hc-wrap{white-space:normal;}
+.hc-table td.hc-w-name{min-width:180px;max-width:240px;}
+.hc-table td.hc-w-name .cell-sub{word-break:break-word;}
+.hc-table td.hc-w-text{min-width:170px;max-width:230px;}
+.hc-table td.hc-w-fu{min-width:150px;max-width:200px;}
+.hc-table td.hc-w-from{min-width:110px;max-width:160px;}
+.hc-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4;}
+.hc-env{line-height:1.4;margin-top:2px;}
+.hc-when{opacity:.75;margin-top:2px;}
+.hc-dup-on{margin-top:2px;font-weight:600;}

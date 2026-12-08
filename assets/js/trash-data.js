@@ -34,6 +34,7 @@ RWG.trash = (function () {
     cases:      { kind: 'Opportunity', icon: '📁' },
     tasks:      { kind: 'Task',      icon: '✓'  },
     notes:      { kind: 'Note',      icon: '💬' },
+    holiday_cards: { kind: 'Holiday card', icon: '✉️' },
     // Leads keep their original deleted_leads archive; the Trash screen
     // adapts those rows into this shape so there is one bin, not two.
     leads:      { kind: 'Lead',      icon: RWG.ui.icon('spark','ic-inline')  }

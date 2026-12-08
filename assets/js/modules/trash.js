@@ -68,6 +68,7 @@ window.RWG = window.RWG || {};
     }
     if (r.coll === 'tasks') return [s.assigneeName, s.dueDate ? 'due ' + s.dueDate : ''].filter(Boolean).join(' · ');
     if (r.coll === 'notes') return s.authorName ? 'posted by ' + s.authorName : '';
+    if (r.coll === 'holiday_cards') return [s.category, s.addedByName ? 'added by ' + s.addedByName : ''].filter(Boolean).join(' · ');
     if (r.legacy === 'lead') {
       return [r.stageAtDeletion, r.ownerAtDeletion ? 'was ' + r.ownerAtDeletion + "'s" : ''].filter(Boolean).join(' · ');
     }

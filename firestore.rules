@@ -205,6 +205,32 @@ service cloud.firestore {
       allow delete: if isActive() && (isAdmin() || resource.data.authorUid == request.auth.uid);
     }
 
+    // ── Holiday cards: the season's handwritten-card list ───────
+    // Carlos, 8 Dec '26. Everyone adds the people they will write to,
+    // and everyone reads the whole list, because that is the point of
+    // it: the duplicate check only works if you can see who a colleague
+    // already has. Same open visibility as households and contacts, and
+    // it holds nothing they do not.
+    //
+    // Anyone may fix a card (an address, a status, signing it too),
+    // since the person who knows the address is often not the one who
+    // added the name. Who added it, and when, are the two things only a
+    // partner can rewrite, so the credit stays honest. Taking a card off
+    // is the adder's or a partner's, and goes through the Trash.
+    //
+    // A partner may create a card in someone else's name because that is
+    // what restoring one from the Trash does.
+    match /holiday_cards/{id} {
+      allow read: if isActive();
+      allow create: if isActive()
+        && (isAdmin() || request.resource.data.addedBy == request.auth.uid);
+      allow update: if isActive() && (isAdmin() || (
+        request.resource.data.addedBy == resource.data.addedBy
+        && request.resource.data.get('createdAt', 0) == resource.data.get('createdAt', 0)
+      ));
+      allow delete: if isActive() && (isAdmin() || resource.data.addedBy == request.auth.uid);
+    }
+
     // ── Trash: deleted records, waiting on a partner ────────────
     // Anyone who is allowed to delete a record must also be allowed to
     // file its copy here, or the delete would succeed with nothing kept.
