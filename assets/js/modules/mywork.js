@@ -521,7 +521,9 @@ window.RWG = window.RWG || {};
             ${canDelete() ? `<button class="btn btn-sm" style="background:rgba(178,58,72,.09);color:var(--bad);border:1px solid rgba(178,58,72,.35)"
               data-action="tk-del-sel" ${picked ? '' : 'disabled'}>Move to Trash</button>` : ''}
             <button class="btn btn-quiet btn-sm" data-action="tk-sel-off">Cancel</button>`
-          : `<button class="btn btn-quiet btn-sm" data-action="tk-sel-on" title="Pick several tasks to move to another day${canDelete() ? ', or to the Trash' : ''}">Select</button>
+          : `<button class="btn btn-quiet btn-sm" data-action="ds-open" data-who="${esc(st.who)}"
+              title="Print one page of someone's day for their desk: appointments, cases waiting to fund, to-dos">Day sheet</button>
+            <button class="btn btn-quiet btn-sm" data-action="tk-sel-on" title="Pick several tasks to move to another day${canDelete() ? ', or to the Trash' : ''}">Select</button>
             <button class="btn btn-gold btn-sm" data-action="tk-new">＋ Add task</button>`}
         </div>
         ${st.sel ? `<div class="list-toolbar tk-move">
