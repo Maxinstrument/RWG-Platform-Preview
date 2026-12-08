@@ -835,7 +835,12 @@ RWG.ui = (function () {
   function toast(msg, good) {
     let wrap = document.getElementById('toast-wrap');
     if (!wrap) { wrap = document.createElement('div'); wrap.id = 'toast-wrap'; document.body.appendChild(wrap); }
-    while (wrap.children.length >= TOAST_MAX) dismissToast(wrap.firstElementChild);
+    /* Count only the toasts still standing. A dismissed one stays in the
+       wrap for its 300ms exit, so counting every child meant the fourth
+       toast in a few seconds asked the oldest to leave, saw it was still
+       there, asked again, and froze the tab for good. */
+    const standing = () => Array.prototype.filter.call(wrap.children, c => !c.dataset.going);
+    for (let s = standing(); s.length >= TOAST_MAX; s = standing()) dismissToast(s[0]);
     const t = document.createElement('div');
     t.className = 'toast' + (good ? ' good' : '');
     t.innerHTML = (good ? '✓ ' : '') + esc(msg);
