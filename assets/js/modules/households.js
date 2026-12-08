@@ -116,6 +116,117 @@ window.RWG = window.RWG || {};
     return `<span class="cell-sub" style="font-size:11px"> · confirmed ${esc(U().fmtRelative(Date.parse(at)))}</span>`;
   }
 
+  /* ── Target market ─────────────────────────────────────────
+     One checklist, on the PERSON, wherever someone is checked: the window
+     off the chip, the person form, a converted lead. `pfx` keeps the ids
+     apart.
+     The four statements carry their meaning on screen, not in a tooltip,
+     because the person ticking them is often not the one who wrote them. */
+  const TM_VISION = 'High-earning, family-focused professionals, business owners and public employees '
+    + 'with complex finances, who value advice and want full financial planning.';
+  function tmFields(pfx, tm) {
+    const segs = (tm && tm.segments) || [], checks = (tm && tm.checks) || {};
+    const segItems = H().TM_SEGMENTS.map(s => `<label class="checkitem" title="${esc(s.hint)}">
+        <input type="checkbox" id="${pfx}-seg-${s.id}" ${segs.indexOf(s.id) >= 0 ? 'checked' : ''}> ${esc(s.label)}</label>`).join('');
+    const chkItems = H().TM_CHECKS.map(k => `<label class="checkitem">
+        <input type="checkbox" id="${pfx}-chk-${k.id}" ${checks[k.id] ? 'checked' : ''}>
+        <span>${esc(k.label)}<span class="tm-hint">${esc(k.hint)}</span></span></label>`).join('');
+    return `
+      <div class="field-group"><label class="lbl">Who they are</label>
+        <div class="checkrow">${segItems}</div>
+        <div class="hint">Tick every one that fits them.</div></div>
+      <div class="field-group"><label class="lbl">What makes them a fit</label>
+        <div class="tm-list">${chkItems}</div>
+        <div class="hint">In the target market means at least one box above and all four here.
+          A box left empty is the reason they are not.</div></div>
+      <div class="field-group"><label class="checkitem">
+        <input type="checkbox" id="${pfx}-none" ${tm && !segs.length && !Object.keys(checks).length ? 'checked' : ''}>
+        None of these apply</label></div>`;
+  }
+  // force: save even with nothing ticked (the window is an explicit check);
+  // the create forms leave an untouched checklist as "not checked yet".
+  function readTM(pfx, force) {
+    const on = (id) => { const el = document.getElementById(id); return !!(el && el.checked); };
+    const segments = H().TM_SEGMENTS.filter(s => on(`${pfx}-seg-${s.id}`)).map(s => s.id);
+    const checks = {};
+    H().TM_CHECKS.forEach(k => { if (on(`${pfx}-chk-${k.id}`)) checks[k.id] = true; });
+    // "None of these apply" is a check with nothing ticked: it counts as
+    // checked, which is what lets the check be required on every new client.
+    if (on(`${pfx}-none`)) return { segments: [], checks: {} };
+    if (!force && !segments.length && !Object.keys(checks).length) return null;
+    return { segments: segments, checks: checks };
+  }
+  /* Required when an agent adds someone (Carlos, 8 Dec '26), except a COI
+     or a child in the family: neither is the client we are qualifying. */
+  const TM_EXEMPT = (contactType, relationship) => contactType === 'COI' || relationship === 'Child';
+  function tmMissingNote(name) {
+    U().toast(`Check the target market for ${name || 'them'} first: tick what is true, or "None of these apply"`);
+    const box = document.querySelector('.modal-card .tm-list');
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  /* The chip. `open` makes it the door to the window; `short` is for
+     table cells. The tooltip says why, so nobody has to open it to find
+     out what is missing. */
+  function tmChip(c, opts) {
+    opts = opts || {};
+    const s = H().tmStatus(c);
+    const when = s.tm && s.tm.at ? ` · checked by ${s.tm.byName || 'someone'}, ${U().fmtDate(s.tm.at)}` : '';
+    const look = {
+      fit:  { cls: 'tier-high',   text: opts.short ? 'In ✓' : 'Target market ✓',
+              title: (s.segments.join(', ') || 'In the target market') + when },
+      out:  { cls: 'tier-low',    text: opts.short ? 'Outside' : 'Outside target market',
+              title: 'Missing: ' + s.missing.join(', ') + when },
+      none: { cls: 'tier-medium', text: opts.short ? 'Not checked' : 'Target market: not checked',
+              title: 'Nobody has checked them against the target market yet' }
+    }[s.state];
+    if (!c || !opts.open) return `<span class="chip ${look.cls}" title="${esc(look.title)}">${esc(look.text)}</span>`;
+    return `<button class="chip ${look.cls}" style="cursor:pointer" data-action="tm-open" data-id="${esc(c.id)}"
+      title="${esc(look.title)}. Click to ${s.state === 'none' ? 'check' : 'review'} it.">${esc(look.text)}</button>`;
+  }
+  RWG.tmChip = tmChip;
+
+  // The verdict for a status: what is saved when the window opens, then
+  // what the boxes say as they are ticked.
+  function tmVerdictHtml(s) {
+    if (s.state === 'none') return '<span class="pill-soft">Not checked yet. Tick what is true, then Save.</span>';
+    return s.state === 'fit'
+      ? `<span class="chip tier-high">In the target market ✓</span>${s.segments.length
+          ? `<span class="cell-sub" style="margin-left:6px">${esc(s.segments.join(', '))}</span>` : ''}`
+      : `<span class="chip tier-low">Outside the target market</span>
+         <div class="cell-sub" style="margin-top:6px">Missing: ${esc(s.missing.join(', '))}</div>`;
+  }
+  // Live verdict under a checklist. `force` is whether an empty checklist
+  // counts as checked (it does once somebody has checked them before).
+  function wireVerdict(pfx, outId, force) {
+    const card = mount().querySelector('.modal-card');
+    if (card) card.addEventListener('change', (e) => {
+      if (!e.target || String(e.target.id || '').indexOf(pfx + '-') !== 0) return;
+      // "None of these apply" and any tick rule each other out.
+      if (e.target.checked && e.target.id === pfx + '-none') {
+        card.querySelectorAll(`input[id^="${pfx}-seg-"], input[id^="${pfx}-chk-"]`).forEach(x => { x.checked = false; });
+      } else if (e.target.checked) {
+        const none = document.getElementById(pfx + '-none'); if (none) none.checked = false;
+      }
+      const out = document.getElementById(outId);
+      if (out) out.innerHTML = tmVerdictHtml(H().tmStatus({ targetMarket: readTM(pfx, force) }));
+    });
+  }
+  function tmModal(c) {
+    const s = H().tmStatus(c);
+    modal('Target market', esc(TM_VISION), `
+      <div class="cell-sub" style="margin-bottom:10px">${esc(H().contactName(c) || '(no name)')}${c.contactType ? ' · ' + esc(c.contactType) : ''}${s.tm && s.tm.at
+        ? ` · last checked by ${esc(s.tm.byName || 'someone')}, ${esc(U().fmtDate(s.tm.at))}` : ' · not checked yet'}</div>
+      ${tmFields('tm', s.tm)}
+      <div class="field-group"><label class="lbl">Result</label><div id="tm-verdict">${tmVerdictHtml(s)}</div></div>`,
+      `${s.tm ? `<button class="btn btn-quiet" data-action="tm-clear" data-id="${esc(c.id)}"
+          title="Back to not checked">Clear</button><span class="topbar-spacer"></span>` : ''}
+       <button class="btn btn-ghost" data-action="close-modal">Cancel</button>
+       <button class="btn btn-gold" data-action="tm-save" data-id="${esc(c.id)}">Save</button>`);
+    // Wired on the element: this window opens over Contacts too, and the
+    // kernel routes change events only to the module that owns the view.
+    wireVerdict('tm', 'tm-verdict', true);
+  }
+
   function newHouseholdModal() {
     const me = RWG.auth.currentUser();
     modal('New household', 'The account a client family lives under.', `
@@ -257,6 +368,11 @@ window.RWG = window.RWG || {};
           <div class="hint">Separate with commas. Click one below to add it.</div>
           ${tagChips}</div>
       </div>
+      <div class="section-title">Target market <span class="pill-soft" style="font-size:11px">${c && c.targetMarket
+        ? 'last checked by ' + esc(c.targetMarket.byName || 'someone') + ', ' + esc(U().fmtDate(c.targetMarket.at))
+        : (c ? 'not checked yet' : 'required, except for a COI or a child')}</span></div>
+      ${tmFields('p-tm', c && c.targetMarket)}
+      <div id="p-tm-verdict" class="hint">${c && c.targetMarket ? tmVerdictHtml(H().tmStatus(c)) : ''}</div>
       ${(() => {
         // What this person would get if their own address stays blank.
         const famId = hhId || (c && c.householdId) || null;
@@ -314,6 +430,7 @@ window.RWG = window.RWG || {};
         if (p && p.householdId === hhId) { U().toast((H().callName(p) || 'They') + ' is already in this family'); return; }
         moveModal(rec.id, hhId);
       } });
+    wireVerdict('p-tm', 'p-tm-verdict', !!(c && c.targetMarket));
     const first = document.getElementById('p-first'); if (first && !c) first.focus();
   }
 
@@ -513,6 +630,9 @@ window.RWG = window.RWG || {};
       </div>
       <div class="field-group" id="cv-rel-wrap" hidden><label class="lbl">Relationship to that household</label>
         <select id="cv-rel">${H().RELATIONSHIPS.map(r => `<option ${r === 'Spouse' ? 'selected' : ''}>${r}</option>`).join('')}</select></div>` : ''}
+      <div class="section-title">Target market: ${esc(D().fullName(l))} <span class="pill-soft" style="font-size:11px">required</span></div>
+      ${tmFields('cv-tm', null)}
+      <div id="cv-tm-verdict" class="hint"></div>
       <p class="hint" style="margin-top:8px">Converting also marks the lead <b>Opportunity Opened</b> — the same hand-off as today, plus the client record.</p>`,
       `<button class="btn btn-ghost" data-action="close-modal">Cancel</button>
        <button class="btn btn-gold" data-action="hh-convert-save" data-id="${esc(l.id)}">Convert ${U().icon('spark','ic-inline')}</button>`);
@@ -523,16 +643,19 @@ window.RWG = window.RWG || {};
       const wrap = document.getElementById('cv-rel-wrap');
       if (wrap) wrap.hidden = !sel.value;
     });
+    wireVerdict('cv-tm', 'cv-tm-verdict', false);
   }
 
   function doConvert(leadId) {
     const l = D().lead(leadId); if (!l) return;
+    if (!readTM('cv-tm')) { tmMissingNote(l.firstName); return; }
     const existingId = g('cv-existing');
     const advisorUid = g('cv-advisor');
     const opts = existingId
       ? { householdId: existingId, relationship: g('cv-rel') || 'Spouse' }
       : { name: g('cv-name').trim() || undefined, advisorUid: advisorUid || undefined,
           advisorName: userName(advisorUid), source: g('cv-source') };
+    opts.targetMarket = readTM('cv-tm');
     H().convertLead(leadId, opts).then(res => {
       mount().innerHTML = '';
       // close the lead drawer if it was underneath
@@ -640,7 +763,7 @@ window.RWG = window.RWG || {};
           <span style="font-size:var(--fs-dense);color:var(--navy);font-weight:600;cursor:pointer"
             data-action="ct-open" data-id="${esc(c.id)}">${esc(H().contactName(c) || '(no name)')}</span>
           <span class="cell-sub" style="display:block">${esc([c.relationship, c.employer].filter(Boolean).join(' · ') || '—')}</span>
-        </span></div>`).join('')
+        </span><span class="end">${tmChip(c, { short: true })}</span></div>`).join('')
       : '<p class="list-empty">Nobody on this household yet.</p>';
 
     const caseRows = cases.length ? cases.map(x => `<div class="list-row mid"
@@ -705,6 +828,7 @@ window.RWG = window.RWG || {};
         <td><div class="cell-name">${esc(H().contactName(c) || '(no name)')}</div>
             <div class="cell-sub">${esc(c.employer || '')}</div></td>
         <td>${esc(c.relationship || '—')}</td>
+        <td>${tmChip(c, { short: true, open: true })}</td>
         <td>${fmtDob(c.dob)}${!c.dob && c.age != null ? ` <span class="cell-sub">(age ${c.age})</span>` : ''}</td>
         <td><div class="cell-sub" style="color:var(--ink)">${esc(c.phone || '—')}</div><div class="cell-sub">${esc(c.email || '')}</div></td>
         <td>${c.email
@@ -798,7 +922,7 @@ window.RWG = window.RWG || {};
         <div class="card-head"><h3>People</h3><span class="sub">${people.length}</span></div>
         ${people.length
           ? `<div class="table-wrap"><table class="data">
-              <thead><tr><th>Name</th><th>Relationship</th><th>Born</th><th>Contact</th><th>AdvisorStream</th><th></th></tr></thead>
+              <thead><tr><th>Name</th><th>Relationship</th><th>Target market</th><th>Born</th><th>Contact</th><th>AdvisorStream</th><th></th></tr></thead>
               <tbody>${peopleRows}</tbody></table></div>`
           : `<p class="muted" style="font-size:13.5px;padding:6px 2px">Nobody here yet — add the family.</p>`}
       </div>
@@ -1062,6 +1186,23 @@ window.RWG = window.RWG || {};
         RWG.app.renderMain();
         U().toast('Saved', true);
       },
+      // target market: the chip opens the window; Save is an explicit check
+      'tm-open': (el) => { const c = H().contact(el.dataset.id); if (c) tmModal(c); },
+      'tm-save': (el) => {
+        const c = H().contact(el.dataset.id); if (!c) return;
+        H().setTargetMarket(c.id, readTM('tm', true));
+        mount().innerHTML = '';
+        RWG.app.renderMain();
+        const s = H().tmStatus(c), nm = H().contactName(c) || 'They';
+        U().toast(s.state === 'fit' ? nm + ': in the target market' : nm + ': outside the target market', true);
+      },
+      'tm-clear': (el) => {
+        const c = H().contact(el.dataset.id); if (!c) return;
+        H().setTargetMarket(c.id, null);
+        mount().innerHTML = '';
+        RWG.app.renderMain();
+        U().toast('Target market check cleared');
+      },
       'hh-a360-toggle': (el) => {
         const h = H().household(el.dataset.id); if (!h) return;
         H().setA360(h.id, !h.a360Complete);
@@ -1129,9 +1270,15 @@ window.RWG = window.RWG || {};
           employer: g('p-employer').trim(),
           address: readAddr('p-addr'),
           planType: g('p-plan'), yos: g('p-yos'), afc: g('p-afc'),
-          tags: H().parseTags(g('p-tags'))
+          tags: H().parseTags(g('p-tags')),
+          // Untouched on someone never checked stays "not checked"; once a
+          // person has been checked, an empty checklist means none apply.
+          targetMarket: readTM('p-tm', !!(el.dataset.id && (H().contact(el.dataset.id) || {}).targetMarket))
         };
         if (!fields.firstName && !fields.lastName) { U().toast('A person needs a name'); return; }
+        if (!el.dataset.id && !fields.targetMarket && !TM_EXEMPT(fields.contactType, fields.relationship)) {
+          tmMissingNote(fields.preferredName || fields.firstName); return;
+        }
 
         if (el.dataset.id) {
           H().saveContact(Object.assign({ id: el.dataset.id }, fields));

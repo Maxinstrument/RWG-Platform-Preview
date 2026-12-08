@@ -28,7 +28,7 @@ window.RWG = window.RWG || {};
   // here rather than a separate place to remember to look.
   // `from` is the screen the record was opened from, so the back link goes
   // where you came from instead of always dumping you in the full list.
-  const st = { q: '', sort: 'seen', tag: '', advisor: '', rel: '', employer: '', scope: 'people', currentId: null, tab: 'note', from: null };
+  const st = { q: '', sort: 'seen', tag: '', advisor: '', rel: '', employer: '', tm: '', scope: 'people', currentId: null, tab: 'note', from: null };
 
   /* Who you were just working with, at the top. A book of clients is not
      really browsed alphabetically — you come back to the same handful all
@@ -62,6 +62,11 @@ window.RWG = window.RWG || {};
   }
 
   const hhOf = (c) => (c.householdId ? H().household(c.householdId) : null);
+  // Target market is checked person by person, on their own record.
+  const tmOfContact = (c) => H().tmStatus(c).state;
+  // A family is shown at its primary client's answer: they are who the
+  // family was qualified on.
+  const tmOfHousehold = (h) => H().tmStatus(H().primaryContact(h.id)).state;
   function advisorOf(c) {
     const h = hhOf(c);
     if (!h) return null;
@@ -96,6 +101,7 @@ window.RWG = window.RWG || {};
       String(c.employer || '').trim().toLowerCase() === st.employer.toLowerCase());
     if (st.rel) list = list.filter(c => (c.relationship || '') === st.rel);
     if (st.advisor) list = list.filter(c => { const h = hhOf(c); return h && h.advisorUid === st.advisor; });
+    if (st.tm) list = list.filter(c => tmOfContact(c) === st.tm);
 
     // A–Z means by surname — the way you actually look someone up in a book
     // of clients — falling back to the first name for a family.
@@ -163,6 +169,7 @@ window.RWG = window.RWG || {};
       <td>${h ? `<button class="btn-link" data-action="hh-open" data-id="${esc(h.id)}"
                    title="Open the ${esc(h.name)}">${esc(h.name)}</button>` : dash}
           ${adv ? `<div class="cell-sub" style="opacity:.75">${esc(adv)}</div>` : ''}</td>
+      <td>${RWG.tmChip ? RWG.tmChip(c, { short: true, open: true }) : dash}</td>
       <td class="end"><button class="btn btn-quiet btn-sm" data-action="hh-person-edit" data-id="${esc(c.id)}">Edit</button></td>
     </tr>`;
   }
@@ -179,6 +186,7 @@ window.RWG = window.RWG || {};
     }
     if (st.advisor) list = list.filter(h => h.advisorUid === st.advisor);
     if (st.tag) list = list.filter(h => H().contactsFor(h.id).some(c => H().hasTag(c, st.tag)));
+    if (st.tm) list = list.filter(h => tmOfHousehold(h) === st.tm);
     const sorters = {
       az: (a, b) => a.name.localeCompare(b.name),
       za: (a, b) => b.name.localeCompare(a.name),
@@ -212,6 +220,7 @@ window.RWG = window.RWG || {};
       <td class="num">${opps || dash}</td>
       <td>${adv ? esc(adv) : dash}</td>
       <td>${h.a360Complete ? '<span class="chip tier-high">A360 ✓</span>' : '<span class="pill-soft">A360 pending</span>'}</td>
+      <td>${prim && RWG.tmChip ? RWG.tmChip(prim, { short: true, open: true }) : dash}</td>
       <td class="end"><button class="btn btn-quiet btn-sm" data-action="hh-open" data-id="${esc(h.id)}">Open</button></td>
     </tr>`;
   }
@@ -220,13 +229,18 @@ window.RWG = window.RWG || {};
     const list = householdRows();
     if (!list.length) { U().toast('Nothing to export'); return; }
     const sd = RWG.scorecardData;
-    const head = ['Household', 'Primary contact', 'People', 'Opportunities', 'Advisor', 'Source', 'A360', 'Created'];
+    const head = ['Household', 'Primary contact', 'People', 'Opportunities', 'Advisor', 'Source', 'A360',
+      'Target market (primary client)', 'Who they are', 'Missing', 'Checked by', 'Checked on', 'Created'];
+    const tmWord = { fit: 'in', out: 'outside', none: 'not checked' };
     const data = list.map(h => {
       const prim = H().primaryContact(h.id);
       const opps = (sd && sd.isStarted()) ? sd.cases().filter(c => c.householdId === h.id).length : '';
       const adv = h.advisorName || (h.advisorUid ? (D().user(h.advisorUid) || {}).name : '') || '';
+      const tm = H().tmStatus(prim);
       return [h.name, prim ? H().contactName(prim) : '', H().contactsFor(h.id).length, opps, adv,
         h.source || '', h.a360Complete ? 'complete' : 'pending',
+        tmWord[tm.state], tm.segments.join('; '), tm.state === 'out' ? tm.missing.join('; ') : '',
+        (tm.tm && tm.tm.byName) || '', tm.tm && tm.tm.at ? new Date(tm.tm.at).toISOString().slice(0, 10) : '',
         h.createdAt ? new Date(h.createdAt).toISOString().slice(0, 10) : ''];
     });
     U().downloadCSV(`RWG_households_${list.length}_${U().stampName()}.csv`, U().toCSV([head].concat(data)));
@@ -483,6 +497,46 @@ window.RWG = window.RWG || {};
     return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
+  /* ── Target market, on the person ──────────────────────────
+     Carlos, 8 Dec '26: agents categorise prospects and clients here, and
+     when someone does not fit, the team should see why. So the card lists
+     every group and every statement with a tick or a cross: a cross is
+     the reason. Not checked yet asks the question instead. */
+  // "Why: not family-focused, and does not want full planning."
+  function whyLine(s) {
+    const say = { 'High-earning': 'not high-earning', 'Family-focused': 'not family-focused',
+      'Complex finances': 'no complex finances', 'Wants full planning': 'does not want full planning' };
+    const parts = s.missing.map(m => say[m] || 'not a professional, business owner or public employee');
+    if (parts.length === 5) return 'Why: nothing is ticked yet.';
+    const last = parts.pop();
+    return 'Why: ' + (parts.length ? parts.join(', ') + ', and ' : '') + last + '.';
+  }
+  function tmCard(c) {
+    if (!RWG.tmChip) return '';
+    const s = H().tmStatus(c);
+    const btn = `<button class="btn ${s.state === 'none' ? 'btn-gold' : 'btn-ghost'} btn-sm" data-action="tm-open"
+      data-id="${esc(c.id)}">${s.state === 'none' ? 'Check now' : 'Edit'}</button>`;
+    const head = `<div class="list-head"><span class="t">Target market</span><span class="topbar-spacer"></span>${btn}</div>`;
+    if (s.state === 'none') return `<div class="card flush">${head}
+      <div class="list-row"><span class="grow"><span class="chip tier-medium">Not checked yet</span>
+        <span class="cell-sub" style="display:block;margin-top:6px">Is ${esc(H().callName(c) || 'this person')} a high-earning,
+          family-focused professional, business owner or public employee with complex finances, who wants full planning?</span></span></div></div>`;
+    const mark = (ok, label, hint) => `<div class="list-row mid tm-line ${ok ? 'is-yes' : 'is-no'}">
+        <span class="tm-mark" aria-label="${ok ? 'yes' : 'no'}">${ok ? '✓' : '✕'}</span>
+        <span class="grow" style="min-width:0"><span class="tm-label">${esc(label)}</span>
+          ${hint ? `<span class="cell-sub" style="display:block">${esc(hint)}</span>` : ''}</span></div>`;
+    const who = s.segments.length
+      ? mark(true, s.segments.join(', '), 'Who they are')
+      : mark(false, 'Not a professional, business owner or public employee', 'Who they are');
+    const lines = H().TM_CHECKS.map(k => mark(!!s.tm.checks[k.id], k.label, k.hint)).join('');
+    const when = s.tm.at ? `Checked by ${s.tm.byName || 'someone'}, ${U().fmtDate(s.tm.at)}` : '';
+    return `<div class="card flush">${head}
+      <div class="list-row"><span class="grow">${RWG.tmChip(c)}
+        ${s.state === 'out' ? `<span class="cell-sub" style="display:block;margin-top:6px;color:var(--bad)">${esc(whyLine(s))}</span>` : ''}
+        ${when ? `<span class="cell-sub" style="display:block;margin-top:4px">${esc(when)}</span>` : ''}</span></div>
+      ${who}${lines}</div>`;
+  }
+
   function wfCard(c) {
     const W = RWG.wf, T = RWG.tasks;
     if (!W || !T || !T.isStarted()) return '';
@@ -700,6 +754,8 @@ window.RWG = window.RWG || {};
             line('Household', h ? `<button class="btn-link" data-action="hh-panel" data-id="${esc(h.id)}">${esc(h.name)}</button>` : '—')
             + line('Advisor', esc(adv || '—'))
             + line('Contact type', esc(c.contactType || '—'))
+            + (RWG.tmChip ? line('Target market', RWG.tmChip(c) + (H().tmStatus(c).state === 'out'
+              ? `<span class="cell-sub" style="display:block">Missing: ${esc(H().tmStatus(c).missing.join(', '))}</span>` : '')) : '')
             + line('Relationship', esc(c.relationship || '—'))
             + line('Date of birth', esc(c.dob ? U().fmtDate(c.dob) : '—')))}
           ${tags ? block('Tags', null, tags) : ''}
@@ -760,6 +816,7 @@ window.RWG = window.RWG || {};
               ${h ? `<button class="pill-soft" style="cursor:pointer" data-action="hh-panel" data-id="${esc(h.id)}"
                 title="See the household beside this record">${U().icon('household', 'ic-inline')} ${esc(h.name)}</button>` : ''}
               ${c.contactType ? `<span class="chip tier-high" style="font-weight:700">${esc(c.contactType)}</span>` : ''}
+              ${RWG.tmChip ? RWG.tmChip(c, { open: true }) : ''}
               ${c.relationship ? `<span class="pill-soft">${esc(c.relationship)}</span>` : ''}
               ${c.leadId ? `<button class="pill-soft" style="cursor:pointer" data-action="open-lead" data-id="${esc(c.leadId)}" title="The lead record they came from — full call history">Came from a lead</button>` : ''}
             </div>
@@ -782,7 +839,7 @@ window.RWG = window.RWG || {};
         <div class="rec-rail">
           <!-- What is open, then what is owed on it: Upcoming Activity reads
                as the follow-through on the opportunities right above it. -->
-          ${oppsCard(c)}${upcomingCard(c)}${detailsCard(c)}${wfCard(c)}${peopleCard(c)}${historyCard(c)}
+          ${oppsCard(c)}${upcomingCard(c)}${tmCard(c)}${detailsCard(c)}${wfCard(c)}${peopleCard(c)}${historyCard(c)}
         </div>
       </div>`;
   }
@@ -817,15 +874,24 @@ window.RWG = window.RWG || {};
     const empOpts = emps.map(e =>
       `<option value="${esc(e.employer)}" ${st.employer.toLowerCase() === e.employer.toLowerCase() ? 'selected' : ''}>${esc(e.employer)} · ${e.count}</option>`).join('');
 
+    /* Target market, counted at the grain on screen: people in the people
+       view, families (by their primary client) in the households view.
+       "Not checked yet" is the worklist for the existing book. */
+    const tmCount = {};
+    (isHH ? H().households().map(tmOfHousehold) : H().contacts().map(tmOfContact))
+      .forEach(s => { tmCount[s] = (tmCount[s] || 0) + 1; });
+    const tmOpts = H().TM_STATES.map(s =>
+      `<option value="${s.id}" ${st.tm === s.id ? 'selected' : ''}>${esc(s.label)} · ${tmCount[s.id] || 0}</option>`).join('');
+
     const sortBtn = (id, label) =>
       `<button class="btn btn-sm ${st.sort === id ? 'btn-navy' : 'btn-ghost'}" data-action="ct-sort" data-sort="${id}">${label}</button>`;
 
     const table = isHH
       ? `<div class="table-wrap"><table class="data">
-           <thead><tr><th>Household</th><th>Primary contact</th><th class="num">People</th><th class="num">Opps</th><th>Advisor</th><th>A360</th><th></th></tr></thead>
+           <thead><tr><th>Household</th><th>Primary contact</th><th class="num">People</th><th class="num">Opps</th><th>Advisor</th><th>A360</th><th title="The primary client's check">Target market</th><th></th></tr></thead>
            <tbody>${list.map(householdRow).join('')}</tbody></table></div>`
       : `<div class="table-wrap"><table class="data">
-           <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Tags</th><th>Household</th><th></th></tr></thead>
+           <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Tags</th><th>Household</th><th>Target market</th><th></th></tr></thead>
            <tbody>${list.map(row).join('')}</tbody></table></div>`;
 
     const empty = isHH
@@ -836,7 +902,7 @@ window.RWG = window.RWG || {};
            <h3>${total ? 'Nobody matches' : 'No people yet'}</h3>
            <p>${total ? 'Loosen the search or clear the tag filter.' : 'People arrive when a lead converts, or add one by hand.'}</p></div>`;
 
-    const filtered = st.q || st.tag || st.advisor || st.employer || (!isHH && st.rel);
+    const filtered = st.q || st.tag || st.advisor || st.employer || st.tm || (!isHH && st.rel);
 
     // The one-time grouping pass, offered while any case still lacks a
     // household and gone the day the last one is attached.
@@ -869,6 +935,7 @@ window.RWG = window.RWG || {};
           ${isHH ? '' : `<select id="ct-rel"><option value="">Any relationship</option>${relOpts}</select>`}
           ${isHH ? '' : `<select id="ct-employer" title="Employers in the book, with how many people each"><option value="">Any employer</option>${empOpts}</select>`}
           <select id="ct-tagsel" title="Tags in use"><option value="">Any tag</option>${tagOpts}</select>
+          <select id="ct-tm" title="Checked against the target market in our Vision"><option value="">Any target market</option>${tmOpts}</select>
           <span class="topbar-spacer"></span>
           ${isHH ? `<button class="btn btn-ghost btn-sm" data-action="hh-convert-pick">Convert a lead ${U().icon('spark','ic-inline')}</button>` : ''}
           ${isHH && unattached ? `<button class="btn btn-navy btn-sm" data-action="nav" data-view="grouping"
@@ -932,6 +999,7 @@ window.RWG = window.RWG || {};
       if (e.target.id === 'ct-rel') { st.rel = e.target.value; RWG.app.renderMain(); }
       if (e.target.id === 'ct-employer') { st.employer = e.target.value; RWG.app.renderMain(); }
       if (e.target.id === 'ct-tagsel') { st.tag = e.target.value; RWG.app.renderMain(); }
+      if (e.target.id === 'ct-tm') { st.tm = e.target.value; RWG.app.renderMain(); }
     },
 
     actions: {
@@ -997,7 +1065,9 @@ window.RWG = window.RWG || {};
         if (!list.length) { U().toast('Nothing to export'); return; }
         const head = ['First name', 'Last name', 'Preferred name', 'Contact type', 'Relationship', 'Phones', 'Emails', 'Date of birth',
           'Street', 'Apt / Unit', 'City', 'State', 'ZIP', 'Address from',
-          'Employer', 'Plan type', 'Years of service', 'AFC', 'Tags', 'Household', 'Advisor', 'AdvisorStream'];
+          'Employer', 'Plan type', 'Years of service', 'AFC', 'Tags', 'Household', 'Advisor', 'AdvisorStream',
+          'Target market', 'Who they are', 'Missing', 'Checked by', 'Checked on'];
+        const tmWord = { fit: 'in', out: 'outside', none: 'not checked' };
         const data = list.map(c => {
           const h = hhOf(c);
           const wayList = (ws) => ws.map(w => w.v + (w.label ? ' (' + w.label + ')' : '')).join('; ');
@@ -1009,7 +1079,11 @@ window.RWG = window.RWG || {};
             a.from === 'household' ? 'household' : (a.from || ''),
             c.employer || '', c.planType || '', c.yos == null ? '' : c.yos,
             c.afc == null ? '' : c.afc, (c.tags || []).join('; '), h ? h.name : '',
-            advisorOf(c) || '', c.advisorstream ? 'yes' : 'no'];
+            advisorOf(c) || '', c.advisorstream ? 'yes' : 'no'].concat((() => {
+              const tm = H().tmStatus(c);
+              return [tmWord[tm.state], tm.segments.join('; '), tm.state === 'out' ? tm.missing.join('; ') : '',
+                (tm.tm && tm.tm.byName) || '', tm.tm && tm.tm.at ? new Date(tm.tm.at).toISOString().slice(0, 10) : ''];
+            })());
         });
         U().downloadCSV(`RWG_contacts_${list.length}_${U().stampName()}.csv`, U().toCSV([head].concat(data)));
         U().toast(`Exported ${list.length} ${list.length === 1 ? 'person' : 'people'}`, true);

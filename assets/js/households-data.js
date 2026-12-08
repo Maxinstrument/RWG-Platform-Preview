@@ -124,6 +124,78 @@ RWG.hh = (function () {
   const linkLabel = (id) => (LINK_KINDS.find(k => k.id === id) || {}).label || 'Connected';
   const linkInverse = (id) => (LINK_KINDS.find(k => k.id === id) || {}).inverse || 'other';
 
+  /* ── Target market ─────────────────────────────────────────
+     Carlos, 8 Dec '26: every client should be checked against the target
+     market in the Vision: "high-earning, family-focused professionals,
+     business owners and public employees with complex finances, who value
+     advice and want full financial planning."
+
+     It sits on the PERSON, because that is the page the team opens
+     (Carlos, same day: "most people go into the clients page, not the
+     household"), and agents check prospects as well as clients. The
+     household screens read the primary client's answer.
+
+     Who they are: one or more of the three groups. What makes them a fit:
+     four statements, each true or not. In the target market means at least
+     one group AND all four statements. The record keeps the ticks, not just
+     the verdict, so "missing: high-earning" can be read back later: a
+     box left unticked IS the reason they are outside.
+
+     targetMarket on the contact:
+       null                               never checked
+       { segments: [ids], checks: {id: true}, by, byName, at }   checked */
+  const TM_SEGMENTS = [
+    { id: 'professional', label: 'Professional', hint: 'Physician, attorney, executive, engineer, CPA' },
+    { id: 'owner',        label: 'Business owner', hint: 'Owns or runs a business' },
+    { id: 'public',       label: 'Public employee', hint: 'FRS, police, fire, teachers, county and city' }
+  ];
+  const TM_CHECKS = [
+    { id: 'income',   label: 'High-earning',        hint: '$100K+ a year, with positive cash flow' },
+    { id: 'family',   label: 'Family-focused',      hint: 'Someone depends on them: spouse, children, parents' },
+    { id: 'complex',  label: 'Complex finances',    hint: 'A business, a pension, equity pay, property, estate or international questions' },
+    { id: 'planning', label: 'Wants full planning', hint: 'Values advice and wants the whole plan, not one product' }
+  ];
+  function normalizeTM(tm) {
+    if (!tm || typeof tm !== 'object') return null;
+    const segIds = TM_SEGMENTS.map(s => s.id);
+    const segments = (Array.isArray(tm.segments) ? tm.segments : []).filter(s => segIds.indexOf(s) >= 0);
+    const checks = {};
+    TM_CHECKS.forEach(k => { if (tm.checks && tm.checks[k.id]) checks[k.id] = true; });
+    return { segments: segments, checks: checks,
+      by: tm.by || null, byName: tm.byName || '', at: tm.at || null };
+  }
+  /* The verdict, computed every time from the ticks (never stored), so a
+     change to the rule changes every record at once.
+       state 'none' | 'fit' | 'out'; missing = what keeps them out. */
+  function tmStatus(rec) {
+    const tm = normalizeTM(rec && rec.targetMarket);
+    if (!tm) return { state: 'none', tm: null, segments: [], missing: [] };
+    const segments = TM_SEGMENTS.filter(s => tm.segments.indexOf(s.id) >= 0).map(s => s.label);
+    const missing = [];
+    if (!segments.length) missing.push('A group (professional, owner or public employee)');
+    TM_CHECKS.forEach(k => { if (!tm.checks[k.id]) missing.push(k.label); });
+    return { state: missing.length ? 'out' : 'fit', tm: tm, segments: segments, missing: missing };
+  }
+  const TM_STATES = [
+    { id: 'fit',  label: 'In the target market' },
+    { id: 'out',  label: 'Outside the target market' },
+    { id: 'none', label: 'Not checked yet' }
+  ];
+  const sameTicks = (a, b) => !!a && !!b
+    && JSON.stringify(a.segments.slice().sort()) === JSON.stringify(b.segments.slice().sort())
+    && JSON.stringify(Object.keys(a.checks).sort()) === JSON.stringify(Object.keys(b.checks).sort());
+  /* What to store. A save that changes no tick keeps the old stamp, so
+     fixing a phone number does not claim somebody re-checked the client;
+     `force` (the checklist window's Save) always stamps, because that IS
+     somebody checking. */
+  function stampTM(prev, next, force) {
+    const n = normalizeTM(next);
+    if (!n) return null;
+    const p = normalizeTM(prev);
+    if (!force && p && sameTicks(p, n)) return p;
+    return Object.assign(n, { by: (me && me.id) || null, byName: (me && me.name) || '', at: now() });
+  }
+
   // ── live cache ──
   const cache = { households: [], contacts: [] };
   let onChange = () => {};
@@ -356,8 +428,10 @@ RWG.hh = (function () {
       keyDates: [],                    // DROP windows, retirement dates — a person's, not a family's
       leadId: null,                    // set when this person began as a lead
       advisorstream: false,            // on the newsletter list yet?
+      targetMarket: null,              // see TM_SEGMENTS / TM_CHECKS; null = not checked
       createdAt: now(), createdBy: (me && me.id) || null, updatedAt: now()
     }, fields);
+    c.targetMarket = stampTM(null, c.targetMarket);
     ['yos', 'afc', 'age'].forEach(k => { c[k] = (c[k] === '' || c[k] == null) ? null : Number(c[k]); });
     c.address = normalizeAddr(c.address);
     if (c.address && !c.addressAt) c.addressAt = new Date().toISOString();
@@ -373,13 +447,27 @@ RWG.hh = (function () {
     // is what the annual review is for — so the stamp moves on every save
     // that carries one.
     const sentAddr = patch && Object.prototype.hasOwnProperty.call(patch, 'address');
+    const prevTM = c.targetMarket || null;
     Object.assign(c, patch, { updatedAt: now() });
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'targetMarket')) {
+      c.targetMarket = stampTM(prevTM, patch.targetMarket);
+    }
     ['yos', 'afc', 'age'].forEach(k => { if (c[k] === '' || c[k] == null) c[k] = null; else c[k] = Number(c[k]); });
     if (sentAddr) {
       c.address = normalizeAddr(c.address);
       c.addressAt = c.address ? new Date().toISOString() : '';
     }
     syncWays(c, patch);
+    onChange();
+    return persistContact(c);
+  }
+
+  /* The checklist window's Save: somebody checked this person, so it is
+     stamped even if nothing changed. null clears it to "not checked". */
+  function setTargetMarket(contactId, tm) {
+    const c = contact(contactId); if (!c) return;
+    c.targetMarket = stampTM(c.targetMarket, tm, true);
+    c.updatedAt = now();
     onChange();
     return persistContact(c);
   }
@@ -660,6 +748,8 @@ RWG.hh = (function () {
       id: cRef.id, householdId: hh.id,
       relationship: opts.relationship || 'Primary client',
       advisorstream: false,
+      // Ticked on the convert form, or null: "not checked yet".
+      targetMarket: stampTM(null, opts.targetMarket),
       createdAt: stamp, createdBy: by, updatedAt: stamp
     }, personFieldsFromLead(l));
     cache.contacts.push(person);
@@ -692,6 +782,7 @@ RWG.hh = (function () {
     RELATIONSHIPS, CONTACT_TYPES, PHONE_LABELS, EMAIL_LABELS, STATES,
     normalizeAddr, hasAddress, sameAddr, addrLine, addressFor, allEmployers,
     phonesOf, emailsOf, LINK_KINDS, linkLabel,
+    TM_SEGMENTS, TM_CHECKS, TM_STATES, tmStatus, setTargetMarket,
     init, teardown, isStarted,
     households, household, contacts, contact, contactsFor, primaryContact, contactName,
     callName, spokenName,

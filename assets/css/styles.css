@@ -1291,6 +1291,20 @@ th .cs-th:hover{color:var(--gold);}
 .checkitem:hover{border-color:var(--gold);color:var(--ink);}
 .checkitem:has(input:checked){background:rgba(194,161,77,.13);border-color:rgba(194,161,77,.55);color:var(--ink);}
 .checkitem:focus-within{box-shadow:0 0 0 3px rgba(194,161,77,.18);}
+/* Target market: the four statements are sentences, so they stack and
+   carry their meaning underneath instead of hiding it in a tooltip. */
+.tm-list{display:grid;gap:6px;margin-top:var(--s1);}
+.tm-list .checkitem{display:flex;align-items:flex-start;border-radius:var(--radius-sm);padding:8px 12px;}
+.tm-list .checkitem input{margin-top:3px;flex:none;}
+.tm-hint{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:1px;}
+/* On the person's record: a tick or a cross per line. A cross is the
+   reason they are outside, so it is the one that has to be seen. */
+.tm-line .tm-mark{flex:none;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;
+  justify-content:center;font-size:12px;font-weight:700;}
+.tm-line.is-yes .tm-mark{background:var(--tier-high-bg);color:var(--good);}
+.tm-line.is-no .tm-mark{background:rgba(178,58,72,.1);color:var(--bad);}
+.tm-line .tm-label{font-size:var(--fs-dense);color:var(--ink);font-weight:600;}
+.tm-line.is-no .tm-label{color:var(--bad);}
 
 /* Rich-text notes: toolbar and canvas are one control */
 .rt-toolbar{
