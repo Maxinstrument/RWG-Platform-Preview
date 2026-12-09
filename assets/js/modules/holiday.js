@@ -121,7 +121,7 @@ window.RWG = window.RWG || {};
   }
 
   // ── the table ──────────────────────────────────────────────
-  const CAT_CLASS = { Client: 'tier-high', Pipeline: 'tier-gold', Prospect: 'chip-clicked' };
+  const CAT_CLASS = { Client: 'tier-high', Pipeline: 'tier-gold', Prospect: 'chip-clicked', COI: 'tier-low' };
 
   // Two lines, the way it sits on the envelope, so the column stays narrow.
   function addrCell(c) {
@@ -247,7 +247,11 @@ window.RWG = window.RWG || {};
       ? ` data-action="hc-quick" data-q="${quick}" title="Show these"` : ''}>
       <div class="label">${esc(label)}</div><div class="value num">${value}</div>
       <div class="delta" style="color:var(--muted);font-weight:500">${esc(sub)}</div></div>`;
-    return stat('On the list', all.length, `${plural(by('Client'), 'client')} · ${by('Pipeline')} pipeline · ${plural(by('Prospect'), 'prospect')}`, '')
+    // COI only once there is one, so the line still fits the card. Each
+    // number is held to its word, so a wrap never strands "1" from "COI".
+    const parts = [plural(by('Client'), 'client'), by('Pipeline') + ' pipeline', plural(by('Prospect'), 'prospect')]
+      .concat(by('COI') ? [by('COI') + ' COI'] : []).map(x => x.replace(' ', ' '));
+    return stat('On the list', all.length, parts.join(' · '), '')
       + stat('Yours', mine, 'Yours to write, or signing', 'mine')
       + stat('Needs an address', noaddr, noaddr ? 'Cannot be mailed yet' : 'Every card can be mailed', 'noaddr')
       + stat('Mailed', mailed, all.length ? Math.round(mailed / all.length * 100) + '% of the list' : 'Nothing mailed yet', 'open');
@@ -314,7 +318,7 @@ window.RWG = window.RWG || {};
         <div class="hc-intro-main">
           <h3>Holiday cards ${esc(H.season())}</h3>
           <p>Add the people you will handwrite a card to: our best clients, the prospects in our pipeline,
-            and people we know we can help. It is our first touchpoint of 2027, so say why they are getting
+            people we know we can help, and the centers of influence who refer us. It is our first touchpoint of 2027, so say why they are getting
             a card and how you will follow up in January. Quality over quantity.</p>
           <div id="hc-handed-box">${handedHtml()}</div>
           <div id="hc-tally-box">${tallyHtml()}</div>
@@ -329,14 +333,15 @@ window.RWG = window.RWG || {};
         If this says "permission", the security rule for <code>holiday_cards</code> has not been published yet.</p></div>` : ''}
       <div class="grid stats-row" id="hc-stats">${statsHtml()}</div>
       <div class="cs-bar">
-        <input id="hc-search" class="cs-search" type="search" autocomplete="off" placeholder="Search names, emails, addresses…" value="${esc(st.q)}">
+        <input id="hc-search" class="cs-search hc-search" type="search" autocomplete="off" placeholder="Search the list…" value="${esc(st.q)}">
         <span class="cs-bar-row" id="hc-quick">${quickHtml()}</span>
         <span class="cell-sub" id="hc-count">${rows.length} of ${H.all().length}</span>
         <span class="chip-row" id="hc-chips">${U().sheetChips(columns(), st, 'hc')}</span>
-        <span class="topbar-spacer"></span>
-        <button class="btn btn-quiet btn-sm" data-action="hc-clear">Clear</button>
-        ${st.sel ? '' : '<button class="btn btn-quiet btn-sm" data-action="hc-sel-on" title="Pick several cards and assign them to a teammate">Select</button>'}
-        <button class="btn btn-ghost btn-sm" data-action="hc-export" title="Download what is showing, for printing labels or a mail merge">⬇ Export</button>
+        <span class="cs-bar-row hc-bar-end">
+          <button class="btn btn-quiet btn-sm" data-action="hc-clear">Clear</button>
+          ${st.sel ? '' : '<button class="btn btn-quiet btn-sm" data-action="hc-sel-on" title="Pick several cards and assign them to a teammate">Select</button>'}
+          <button class="btn btn-ghost btn-sm" data-action="hc-export" title="Download what is showing, for printing labels or a mail merge">⬇ Export</button>
+        </span>
       </div>
       ${selBarHtml()}
       <div id="hc-body">${tableHtml(rows)}</div>
@@ -632,7 +637,8 @@ window.RWG = window.RWG || {};
         && !x.closedAt && x.state !== 'Lost');
       if (open) return 'Pipeline';
     }
-    if (contactType === 'Prospect' || contactType === 'COI') return 'Prospect';
+    if (contactType === 'COI') return 'COI';
+    if (contactType === 'Prospect') return 'Prospect';
     return '';
   }
 

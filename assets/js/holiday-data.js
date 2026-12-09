@@ -34,11 +34,14 @@ RWG.holiday = (function () {
   const now = () => Date.now();
   const COLL = 'holiday_cards';
 
-  const CATEGORIES = ['Client', 'Pipeline', 'Prospect'];
+  // COI added 9 Dec '26 (Carlos): the centers of influence who send us
+  // people get a card too, and they are none of the other three.
+  const CATEGORIES = ['Client', 'Pipeline', 'Prospect', 'COI'];
   const CATEGORY_HINT = {
     Client: 'We serve them today',
     Pipeline: 'An open opportunity with us',
-    Prospect: 'Someone we know we can help'
+    Prospect: 'Someone we know we can help',
+    COI: 'Someone who sends us referrals'
   };
   const FOLLOWUPS = ['Annual review', 'Introduction', 'Referral', 'Check-in', 'Other'];
   const STATUSES = [

@@ -2089,3 +2089,7 @@ button.chip.cs-task:focus-visible{outline:none;box-shadow:0 0 0 2px var(--card),
 .hc-namecell{display:flex;gap:9px;align-items:flex-start;}
 .hc-pick{width:16px;height:16px;margin-top:2px;flex:none;accent-color:var(--gold);cursor:pointer;}
 .hc-table tr.hc-picked td{background:rgba(194,161,77,.08);}
+/* The toolbar's right-hand buttons wrap as one group, kept to the right,
+   rather than leaving Export alone on a second line. */
+.cs-search.hc-search{flex-basis:220px;}
+.hc-bar-end{margin-left:auto;flex:none;}
