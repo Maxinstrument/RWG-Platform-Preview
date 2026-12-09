@@ -23,6 +23,17 @@
    Everyone sees the whole list. The duplicate check only works if you
    can see who a colleague already has, and it holds nothing the Contacts
    screen does not already show the whole team.
+
+   Carlos, 9 Dec '26, two more:
+     · "add the Insert Date on the section that we take notes, so that it
+       behaves the same as the Tasks." The why box is the CRM's own notes
+       editor now, the one Tasks, contacts and cases use, Insert date and
+       all, so every entry says when and who.
+     · "assign certain people/prospects in this Holiday Cards area to other
+       agents." A card has an Assigned to, like a task: in its window one at
+       a time, or Select, tick several, Assign to. Whoever it is assigned to
+       writes it and does the follow-up, and it shows under their Mine.
+       Open to anyone, as task assigning is.
    ============================================================ */
 window.RWG = window.RWG || {};
 
@@ -34,7 +45,9 @@ window.RWG = window.RWG || {};
 
   const st = {
     q: '', quick: '', colf: {}, sortKey: 'added', sortDir: 'desc',
-    form: null        // the open add/edit window: { id, contactId, householdId, leadId, link, baseline, ack, ackKey }
+    form: null,       // the open add/edit window: { id, contactId, householdId, leadId, link, baseline, ack, ackKey }
+    sel: null,        // Select mode: { cardId: 1 } while picking cards to assign, null otherwise
+    assignTo: ''      // who the picked cards go to, kept across repaints
   };
 
   const me = () => RWG.auth.currentUser() || {};
@@ -51,10 +64,31 @@ window.RWG = window.RWG || {};
     const u = RWG.data && RWG.data.user ? RWG.data.user(uid) : null;
     return (u && u.name) || fallback || 'Someone';
   }
+  // The writer first, then whoever else is signing.
   function fromNames(c) {
-    return HD().signers(c).map(uid => uid === c.addedBy ? userName(uid, c.addedByName) : userName(uid));
+    return HD().signers(c).map(uid => userName(uid,
+      uid === c.assignedTo ? c.assignedToName : uid === c.addedBy ? c.addedByName : ''));
   }
+  // Who handed this card to its writer, when it was someone else.
+  function handedBy(c) {
+    return c && c.assignedBy && c.assignedBy !== HD().owner(c) ? userName(c.assignedBy, c.assignedByName) : '';
+  }
+  const handedTo = (c, uid) => !!uid && HD().owner(c) === uid && !!c.assignedBy && c.assignedBy !== uid;
+  const firstName = (n) => String(n || '').split(' ')[0];
   const canDelete = (c) => isAdmin() || (c && c.addedBy === me().id);
+
+  /* The people a card can be assigned to: the active team, by name. A writer
+     who has since left stays in the list, marked, so opening their card and
+     saving an address does not quietly hand it to someone else. */
+  function teamOptions(selected, keepName) {
+    const roster = RWG.data && RWG.data.users ? RWG.data.users().filter(u => u.status === 'active') : [];
+    const list = (roster.length ? roster : [me()]).slice()
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    if (selected && !list.some(u => u.id === selected)) {
+      list.unshift({ id: selected, name: userName(selected, keepName) + ' (no longer active)' });
+    }
+    return list.map(u => `<option value="${esc(u.id)}" ${u.id === selected ? 'selected' : ''}>${esc(u.name || 'Someone')}${u.id === me().id ? ' (me)' : ''}</option>`).join('');
+  }
 
   // ── "New" in the sidebar until you have been here once ──────────
   const seenKey = () => 'rwg.holiday.seen.' + (me().id || '') + '.' + HD().season();
@@ -105,22 +139,38 @@ window.RWG = window.RWG || {};
     const H = HD();
     return [
       { key: 'name', label: 'Name', cls: 'hc-wrap hc-w-name', val: c => c.name || '',
-        cell: c => `<div class="cell-name">${esc(c.name || '(no name)')}${c.contactId ? '<span class="hc-crm" title="Linked to this person in the CRM">CRM</span>' : ''}</div>
-          <div class="cell-sub">${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'No email or phone')}</div>` },
+        cell: c => {
+          const body = `<div class="cell-name">${esc(c.name || '(no name)')}${c.contactId ? '<span class="hc-crm" title="Linked to this person in the CRM">CRM</span>' : ''}</div>
+            <div class="cell-sub">${esc([c.email, c.phone].filter(Boolean).join(' · ') || 'No email or phone')}</div>`;
+          // In Select mode the box rides in the name cell: no extra column,
+          // so the table still fits a laptop.
+          return st.sel ? `<div class="hc-namecell"><input type="checkbox" class="hc-pick" data-action="hc-sel" data-id="${esc(c.id)}"
+              ${st.sel[c.id] ? 'checked' : ''} aria-label="Select ${esc(c.name || 'this card')}"><div>${body}</div></div>` : body;
+        } },
       { key: 'category', label: 'Category', filter: true, val: c => c.category || '',
         cell: c => `<span class="chip ${CAT_CLASS[c.category] || 'pill-soft'}">${esc(c.category || '—')}</span>` },
       { key: 'address', label: 'Mailing address', val: c => H.addrLine(c.address), cell: addrCell },
-      { key: 'why', label: 'Why a card', cls: 'hc-wrap hc-w-text', val: c => c.why || '',
-        cell: c => c.why ? `<div class="cell-sub hc-clamp" title="${esc(clip(c.why, 400))}">${esc(clip(c.why, 140))}</div>` : '<span class="cell-sub">—</span>' },
+      { key: 'why', label: 'Why a card', cls: 'hc-wrap hc-w-text', val: c => H.plain(c.why),
+        cell: c => {
+          const t = H.plain(c.why);
+          return t ? `<div class="cell-sub hc-clamp" title="${esc(t.slice(0, 600))}">${esc(clip(t, 140))}</div>` : '<span class="cell-sub">—</span>';
+        } },
       { key: 'followUp', label: '2027 follow-up', cls: 'hc-wrap hc-w-fu', filter: true, val: c => c.followUpType || '',
         cell: c => (c.followUpType || c.followUp)
           ? `<div class="cell-sub hc-clamp" title="${esc(clip(c.followUp, 400))}">${c.followUpType ? `<b class="hc-fu">${esc(c.followUpType)}</b> ` : ''}${esc(clip(c.followUp, 110))}</div>`
           : '<span class="cell-sub">—</span>' },
       // When it was added rides under the names: one column fewer, so the
       // table fits a laptop without scrolling sideways to the Status.
+      // The writer in bold, then anyone else signing. A card somebody else
+      // handed over says who handed it, and when.
       { key: 'from', label: 'From', cls: 'hc-wrap hc-w-from', filter: true, val: c => fromNames(c).join(', '), vals: c => fromNames(c),
-        cell: c => `<div class="cell-sub hc-from">${esc(fromNames(c).join(', '))}</div>
-          <div class="cell-sub hc-when">${esc(U().fmtRelative(c.createdAt))}</div>` },
+        cell: c => {
+          const names = fromNames(c), by = handedBy(c);
+          return `<div class="cell-sub hc-from" title="${esc(names[0] || '')} writes this card"><b>${esc(names[0] || 'Someone')}</b>${names.length > 1 ? ', ' + esc(names.slice(1).join(', ')) : ''}</div>
+            <div class="cell-sub hc-when">${by
+              ? esc('assigned by ' + firstName(by) + (c.assignedAt ? ', ' + U().fmtRelative(c.assignedAt) : ''))
+              : esc(U().fmtRelative(c.createdAt))}</div>`;
+        } },
       { key: 'status', label: 'Status', filter: true, val: c => H.statusLabel(c.status),
         cell: c => {
           const nxt = H.statusLabel(H.nextStatus(c.status || 'listed'));
@@ -139,6 +189,7 @@ window.RWG = window.RWG || {};
   const QUICK = [
     { id: '', label: 'Everyone' },
     { id: 'mine', label: 'Mine' },
+    { id: 'handed', label: 'Assigned to me' },
     { id: 'noaddr', label: 'Needs an address' },
     { id: 'open', label: 'Not mailed yet' },
     { id: 'dups', label: 'Possible duplicates' }
@@ -148,6 +199,7 @@ window.RWG = window.RWG || {};
     const H = HD(), uid = viewer().id;
     let rows = H.all();
     if (st.quick === 'mine') rows = rows.filter(c => H.isMine(c, uid));
+    if (st.quick === 'handed') rows = rows.filter(c => handedTo(c, uid));
     if (st.quick === 'noaddr') rows = rows.filter(c => !H.mailable(c.address));
     if (st.quick === 'open') rows = rows.filter(c => c.status !== 'mailed');
     if (st.quick === 'dups') { const s = suspects(); rows = rows.filter(c => s[c.id]); }
@@ -155,7 +207,7 @@ window.RWG = window.RWG || {};
     if (q) {
       const qd = q.replace(/\D/g, '');
       rows = rows.filter(c => {
-        const hay = H.fold([c.name, c.email, H.addrLine(c.address), c.why, c.followUpType, c.followUp,
+        const hay = H.fold([c.name, c.email, H.addrLine(c.address), H.plain(c.why), c.followUpType, c.followUp,
           fromNames(c).join(' ')].join(' '));
         return hay.indexOf(q) >= 0 || (qd.length >= 3 && String(c.phone || '').replace(/\D/g, '').indexOf(qd) >= 0);
       });
@@ -173,7 +225,9 @@ window.RWG = window.RWG || {};
         ${none ? '<button class="btn btn-gold btn-sm" data-action="hc-add" style="margin-top:10px">＋ Add a person</button>' : ''}
       </div></td></tr>`;
     }
-    return rows.map(c => `<tr class="cs-row" data-action="hc-open" data-id="${esc(c.id)}">${cols.map(col =>
+    // In Select mode a click anywhere on the row picks it, as on Tasks.
+    const picking = !!st.sel;
+    return rows.map(c => `<tr class="cs-row${picking && st.sel[c.id] ? ' hc-picked' : ''}" data-action="${picking ? 'hc-sel' : 'hc-open'}" data-id="${esc(c.id)}">${cols.map(col =>
       `<td class="${[col.num ? 'num' : '', col.cls || ''].join(' ').trim()}">${col.cell ? col.cell(c) : esc(col.val(c))}</td>`).join('')}</tr>`).join('');
   }
 
@@ -194,7 +248,7 @@ window.RWG = window.RWG || {};
       <div class="label">${esc(label)}</div><div class="value num">${value}</div>
       <div class="delta" style="color:var(--muted);font-weight:500">${esc(sub)}</div></div>`;
     return stat('On the list', all.length, `${plural(by('Client'), 'client')} · ${by('Pipeline')} pipeline · ${plural(by('Prospect'), 'prospect')}`, '')
-      + stat('Yours', mine, 'Added by you or signing', 'mine')
+      + stat('Yours', mine, 'Yours to write, or signing', 'mine')
       + stat('Needs an address', noaddr, noaddr ? 'Cannot be mailed yet' : 'Every card can be mailed', 'noaddr')
       + stat('Mailed', mailed, all.length ? Math.round(mailed / all.length * 100) + '% of the list' : 'Nothing mailed yet', 'open');
   }
@@ -211,10 +265,43 @@ window.RWG = window.RWG || {};
       `<span class="${t.n ? '' : 'zero'}">${esc(t.name.split(' ')[0])} <b>${t.n}</b></span>`).join(' · ')}</div>`;
   }
 
+  // "Assigned to me" and "Possible duplicates" only show when they have
+  // something in them, so the row stays short for everyone else.
   function quickHtml() {
     const dupN = Object.keys(suspects()).length;
-    return QUICK.filter(q => q.id !== 'dups' || dupN || st.quick === 'dups').map(q =>
-      `<button class="btn btn-sm ${st.quick === q.id ? 'btn-navy' : 'btn-ghost'}" data-action="hc-quick" data-q="${q.id}">${esc(q.label)}${q.id === 'dups' && dupN ? ' · ' + dupN : ''}</button>`).join('');
+    const uid = viewer().id;
+    const handN = HD().all().filter(c => handedTo(c, uid)).length;
+    const n = { dups: dupN, handed: handN };
+    return QUICK.filter(q => n[q.id] == null || n[q.id] || st.quick === q.id).map(q =>
+      `<button class="btn btn-sm ${st.quick === q.id ? 'btn-navy' : 'btn-ghost'}" data-action="hc-quick" data-q="${q.id}">${esc(q.label)}${n[q.id] ? ' · ' + n[q.id] : ''}</button>`).join('');
+  }
+
+  // Said on arrival, the way a task assigned to you lands on your list.
+  function handedHtml() {
+    const uid = viewer().id;
+    const cards = HD().all().filter(c => handedTo(c, uid));
+    if (!cards.length) return '';
+    const who = cards.map(c => firstName(handedBy(c))).filter((x, i, a) => x && a.indexOf(x) === i);
+    const left = cards.filter(c => (c.status || 'listed') === 'listed').length;
+    const tail = left === cards.length ? ' to write.' : `. ${left ? left + ' still to write.' : 'All written.'}`;
+    return `<div class="hc-handed">${U().icon('mail', 'ic-inline')}<span>${esc(andList(who) || 'A teammate')} assigned you ${plural(cards.length, 'card')}${tail}</span>
+      ${st.quick === 'handed' ? '' : '<button class="btn btn-quiet btn-sm" data-action="hc-quick" data-q="handed">Show them</button>'}</div>`;
+  }
+
+  // The bar Select opens: pick cards, pick a person, assign.
+  function selBarHtml() {
+    if (!st.sel) return '';
+    const picked = Object.keys(st.sel).filter(id => HD().card(id)).length;
+    return `<div class="cs-bar hc-selbar" id="hc-selbar">
+      <span class="cell-sub" style="font-weight:700">${picked} selected</span>
+      <button class="btn btn-quiet btn-sm" data-action="hc-sel-all">All shown</button>
+      <span class="hc-selbar-gap"></span>
+      <label class="tb-word" for="hc-assign-to">Assign to</label>
+      <select id="hc-assign-to"><option value="">Choose a person…</option>${teamOptions(st.assignTo)}</select>
+      <button class="btn btn-navy btn-sm" data-action="hc-assign-sel" ${picked ? '' : 'disabled'}>Assign ${picked || ''} ${picked === 1 ? 'card' : 'cards'}</button>
+      <span class="topbar-spacer"></span>
+      <button class="btn btn-quiet btn-sm" data-action="hc-sel-off">Cancel</button>
+    </div>`;
   }
 
   function screenHtml() {
@@ -229,7 +316,8 @@ window.RWG = window.RWG || {};
           <p>Add the people you will handwrite a card to: our best clients, the prospects in our pipeline,
             and people we know we can help. It is our first touchpoint of 2027, so say why they are getting
             a card and how you will follow up in January. Quality over quantity.</p>
-          ${tallyHtml()}
+          <div id="hc-handed-box">${handedHtml()}</div>
+          <div id="hc-tally-box">${tallyHtml()}</div>
         </div>
         <div class="hc-intro-side">
           ${dueChip()}
@@ -247,11 +335,13 @@ window.RWG = window.RWG || {};
         <span class="chip-row" id="hc-chips">${U().sheetChips(columns(), st, 'hc')}</span>
         <span class="topbar-spacer"></span>
         <button class="btn btn-quiet btn-sm" data-action="hc-clear">Clear</button>
+        ${st.sel ? '' : '<button class="btn btn-quiet btn-sm" data-action="hc-sel-on" title="Pick several cards and assign them to a teammate">Select</button>'}
         <button class="btn btn-ghost btn-sm" data-action="hc-export" title="Download what is showing, for printing labels or a mail merge">⬇ Export</button>
       </div>
+      ${selBarHtml()}
       <div id="hc-body">${tableHtml(rows)}</div>
-      <p class="list-hint" style="padding-left:2px">Click a row to open the card. Anyone can fix an address or mark a card written or mailed.
-        Only the person who added a card, or a partner, can take it off the list.</p>`;
+      <p class="list-hint" style="padding-left:2px">Click a row to open the card. Anyone can fix an address, mark a card written or mailed,
+        or assign it to a teammate. Only the person who added a card, or a partner, can take it off the list.</p>`;
   }
 
   // Repaint the moving parts and leave the search box (and its caret) alone.
@@ -265,7 +355,11 @@ window.RWG = window.RWG || {};
     set('hc-stats', statsHtml());
     set('hc-quick', quickHtml());
     set('hc-chips', U().sheetChips(columns(), st, 'hc'));
+    // A card assigned to you while you are searching still says so.
+    set('hc-handed-box', handedHtml());
+    set('hc-tally-box', tallyHtml());
     const cnt = $('hc-count'); if (cnt) cnt.textContent = rows.length + ' of ' + HD().all().length;
+    const sb = $('hc-selbar'); if (sb && st.sel) sb.outerHTML = selBarHtml();
   }
 
   /* A teammate's save lands as a snapshot. On this screen it repaints; while
@@ -302,6 +396,14 @@ window.RWG = window.RWG || {};
     return '';
   }
 
+  /* What goes into the notes editor. A note written in it is HTML already.
+     One typed in the old plain box is text, and its line breaks become <br>
+     here, or the editor would run its lines together. */
+  function editorValue(s) {
+    s = String(s == null ? '' : s);
+    return /<[a-z][^>]*>/i.test(s) ? s : esc(s).replace(/\r?\n/g, '<br>');
+  }
+
   /* `c` is a card being edited, or a draft (no id) being put back after a
      save that failed, so nothing typed is ever lost to a refused write. */
   function openForm(c, errMsg) {
@@ -317,21 +419,31 @@ window.RWG = window.RWG || {};
       ack: false, ackKey: ''
     };
     const val = (s) => esc(s == null ? '' : s);
-    const fg = (label, inner, hint) => `<div class="field-group"><label class="lbl">${label}</label>${inner}${hint ? `<div class="hc-hint">${hint}</div>` : ''}</div>`;
+    const fg = (label, inner, hint) => `<div class="field-group"><label class="lbl">${label}</label>${inner}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
     const catOpts = H.CATEGORIES.map(k => `<option value="${k}" ${(v.category || '') === k ? 'selected' : ''}>${k} · ${H.CATEGORY_HINT[k]}</option>`).join('');
     const fuOpts = ['<option value="">Choose one…</option>'].concat(H.FOLLOWUPS.map(k =>
       `<option ${v.followUpType === k ? 'selected' : ''}>${k}</option>`)).join('');
 
+    // Who writes it: the card's writer when editing, you on a new card
+    // (or whoever a draft put back after a refused save had chosen).
+    const writer = editing ? H.owner(v) : (v.assignedTo || me().id);
+    const handed = editing ? handedBy(v) : '';
+    const also = fromNames(v).slice(1);
     const meta = editing
       ? `Added by ${esc(userName(v.addedBy, v.addedByName))}, ${esc(U().fmtRelative(v.createdAt))}`
-        + ((v.cosigners || []).length ? `. Also signing: ${esc(andList(fromNames(v).slice(1)))}` : '')
+        + (writer !== v.addedBy || handed
+          ? `. Assigned to ${esc(userName(writer, v.assignedToName))}${handed ? ' by ' + esc(handed) : ''}${v.assignedAt ? ', ' + esc(U().fmtRelative(v.assignedAt)) : ''}`
+          : '')
+        + (also.length ? `. Also signing: ${esc(andList(also))}` : '')
         + (v.updatedByName && v.updatedAt && v.updatedAt !== v.createdAt ? `. Last changed by ${esc(v.updatedByName)}, ${esc(U().fmtRelative(v.updatedAt))}` : '')
         + '.'
       : 'Start with the name. If they are already in the CRM, pick them and the address fills itself in.';
 
+    // The writer does not "sign too": it is already their card. Anyone
+    // else can add their name, or take it off again.
     const signed = editing && HD().isMine(v, me().id);
-    const isAdder = editing && v.addedBy === me().id;
-    const signBtn = editing && !isAdder
+    const isWriter = editing && writer === me().id;
+    const signBtn = editing && !isWriter
       ? `<button class="btn btn-ghost" data-action="hc-cosign" data-id="${val(v.id)}" data-on="${signed ? '0' : '1'}">${signed ? 'Take my name off' : '✍ Sign this card too'}</button>`
       : '';
     const delBtn = editing && canDelete(v)
@@ -349,7 +461,11 @@ window.RWG = window.RWG || {};
               <div class="pick-menu hc-suggest" id="hc-suggest" role="listbox" hidden></div>
             </div><div id="hc-link"></div>`)}
           <div id="hc-dups"></div>
-          ${fg('Category', `<select id="hc-category">${catOpts}</select>`)}
+          <div class="field-row">
+            ${fg('Category', `<select id="hc-category">${catOpts}</select>`)}
+            ${fg('Assigned to', `<select id="hc-assignee">${teamOptions(writer, v.assignedToName || v.addedByName)}</select>`,
+              'They write the card and make the 2027 follow-up. It shows under Mine on their screen.')}
+          </div>
           <div class="field-row">
             ${fg('Email', `<input id="hc-email" type="email" autocomplete="off" value="${val(v.email)}">`)}
             ${fg('Phone', `<input id="hc-phone" type="tel" autocomplete="off" value="${val(v.phone)}">`)}
@@ -365,8 +481,10 @@ window.RWG = window.RWG || {};
               <input id="hc-zip" type="text" autocomplete="off" inputmode="numeric" maxlength="10" placeholder="ZIP" value="${val(a.zip)}">
             </div>
           </div>
-          ${fg('Why they are getting a card',
-            `<textarea id="hc-why" rows="3" placeholder="What you would write to them, and why them. For example: closed their Roth conversion in June, and their daughter starts college next fall.">${val(v.why)}</textarea>`)}
+          ${fg('Why they are getting a card, and notes',
+            U().noteEditor({ id: 'hc-why', value: editorValue(v.why), minHeight: '96px',
+              placeholder: 'What you would write to them, and why them. For example: closed their Roth conversion in June, and their daughter starts college next fall.' }),
+            'Insert date stamps the date, the time and your name, the same as on a task.')}
           <div class="field-row hc-fu-row">
             ${fg('Follow-up for 2027', `<select id="hc-futype">${fuOpts}</select>`)}
             ${fg('The idea', `<input id="hc-fu" type="text" autocomplete="off" value="${val(v.followUp)}" placeholder="Book their review the week of Jan 12">`)}
@@ -393,7 +511,8 @@ window.RWG = window.RWG || {};
       name: g('hc-name'), category: g('hc-category'), email: g('hc-email'), phone: g('hc-phone'),
       // A state on its own is not an address, it is the placeholder's echo.
       address: (address.line1 || address.city || address.zip) ? address : null,
-      why: g('hc-why'), followUpType: g('hc-futype'), followUp: g('hc-fu'),
+      why: $('hc-why') ? U().noteRead('hc-why') : '', followUpType: g('hc-futype'), followUp: g('hc-fu'),
+      assignedTo: g('hc-assignee') || null,
       contactId: f.contactId || null, householdId: f.householdId || null, leadId: f.leadId || null
     };
   }
@@ -429,7 +548,7 @@ window.RWG = window.RWG || {};
         <div class="hc-dup-t"><b>${esc(c.name)}</b> is already on the list, from ${esc(andList(fromNames(c)))}.</div>
         <div class="cell-sub">${esc(c.category || '')} · ${esc(HD().addrLine(c.address) || 'no address yet')}</div>
         <div class="cell-sub hc-dup-on">Matched on ${esc(andList(x.why))}</div>
-        ${c.why ? `<div class="cell-sub hc-dup-why">“${esc(clip(c.why, 160))}”</div>` : ''}
+        ${c.why ? `<div class="cell-sub hc-dup-why">“${esc(clip(HD().plain(c.why), 160))}”</div>` : ''}
         <div class="hc-dup-acts">${act}<button type="button" class="btn btn-quiet btn-sm" data-action="hc-open-other" data-id="${esc(c.id)}">Open their card</button></div>
       </div>`;
     }).join('') + (m.length > 3 ? `<p class="cell-sub" style="margin:0 0 10px">and ${m.length - 3} more.</p>` : '');
@@ -595,6 +714,7 @@ window.RWG = window.RWG || {};
     if (f.address && f.address.zip && !/^\d{5}(-?\d{4})?$/.test(f.address.zip)) return say('The ZIP should be 5 digits.');
     if (f.address && f.address.state && !/^[A-Za-z]{2}$/.test(f.address.state)) return say('Use the two-letter state, like FL.');
     if (!f.why) return say('Add a line on why they are getting a card. It is what you will write from.');
+    if (f.why.length > H.WHY_MAX) return say('The notes are too long to save. Trim the oldest entries a little.');
     const v = verdict(H.matches(f, st.form.id));
     if (v.block) return say('They are already on the list. Sign that card instead of adding a second one.');
     if (v.needAck && !st.form.ack) return say('Tick the box if this really is a different person, or sign the card that is already there.');
@@ -606,11 +726,17 @@ window.RWG = window.RWG || {};
     f.notDupOf = before.concat(v.needAck ? v.fresh.map(x => x.card.id) : [])
       .filter((x, i, a) => a.indexOf(x) === i);
     const draft = Object.assign({}, id ? H.card(id) : {}, f);
+    // Said in the toast when the card changes hands, so whoever assigned it
+    // sees it went where they meant.
+    const was = id ? H.owner(H.card(id)) : me().id;
+    const to = f.assignedTo && f.assignedTo !== was ? userName(f.assignedTo) : '';
     closeForm();
     const job = id ? H.save(id, f) : H.add(f);
     // Said once the CRM has it, not before: a "Saved" that turns out to be
     // a refusal two seconds later is worse than a short wait for the word.
-    job.then(() => U().toast(id ? 'Saved' : f.name + ' is on the list', true)).catch(e => {
+    job.then(() => U().toast(id
+      ? (to ? `Saved. ${firstName(to)} writes this card now` : 'Saved')
+      : f.name + ' is on the list' + (to ? `, assigned to ${firstName(to)}` : ''), true)).catch(e => {
       // Put the window back exactly as it was, with the reason, rather
       // than let what they typed disappear with the refused write.
       openForm(draft, failMsg(e));
@@ -621,13 +747,14 @@ window.RWG = window.RWG || {};
     const H = HD(), rows = filtered();
     if (!rows.length) { U().toast('Nothing to export'); return; }
     const head = ['Name', 'Category', 'Address line 1', 'Address line 2', 'City', 'State', 'ZIP', 'Email', 'Phone',
-      'Why they are getting a card', '2027 follow-up', 'Follow-up idea', 'Added by', 'Also signing', 'Status', 'Added on'];
+      'Why they are getting a card, and notes', '2027 follow-up', 'Follow-up idea', 'Assigned to', 'Also signing', 'Added by',
+      'Status', 'Added on'];
     const data = rows.map(c => {
       const a = H.normAddr(c.address) || {};
       const names = fromNames(c);
       return [c.name, c.category, a.line1 || '', a.line2 || '', a.city || '', a.state || '', a.zip || '',
-        c.email || '', c.phone || '', c.why || '', c.followUpType || '', c.followUp || '',
-        names[0] || '', names.slice(1).join(', '), H.statusLabel(c.status),
+        c.email || '', c.phone || '', H.plain(c.why), c.followUpType || '', c.followUp || '',
+        names[0] || '', names.slice(1).join(', '), userName(c.addedBy, c.addedByName), H.statusLabel(c.status),
         c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US') : ''];
     });
     U().downloadCSV(`RWG_holiday_cards_${H.season()}_${rows.length}_${U().stampName()}.csv`, U().toCSV([head].concat(data)));
@@ -668,6 +795,7 @@ window.RWG = window.RWG || {};
     onChange(e, s) {
       const t = e.target;
       if (t.id === 'hc-ack' && s.form) { s.form.ack = !!t.checked; const er = $('hc-err'); if (er) er.textContent = ''; return; }
+      if (t.id === 'hc-assign-to') { s.assignTo = t.value || ''; return; }
       if (t.dataset && t.dataset.colf) {
         U().sheetTick(s, t.dataset.colf, t.dataset.val, t.checked);
         colfRepaint(t.dataset.colf);
@@ -718,8 +846,42 @@ window.RWG = window.RWG || {};
           .catch(e => U().toast(failMsg(e)));
       },
 
-      'hc-quick': (el, e, s) => { s.quick = el.dataset.q || ''; refreshBody(); },
+      // A full repaint: the banner's "Show them" lives outside the table.
+      'hc-quick': (el, e, s) => { s.quick = el.dataset.q || ''; RWG.app.renderMain(); },
       'hc-clear': (el, e, s) => { s.q = ''; s.quick = ''; s.colf = {}; RWG.app.renderMain(); },
+
+      // ── Select, then Assign to: the Tasks pattern ──
+      'hc-sel-on': (el, e, s) => { s.sel = {}; RWG.app.renderMain(); },
+      'hc-sel-off': (el, e, s) => { s.sel = null; s.assignTo = ''; RWG.app.renderMain(); },
+      'hc-sel': (el, e, s) => {
+        if (!s.sel) return;
+        const id = el.dataset.id;
+        if (s.sel[id]) delete s.sel[id]; else s.sel[id] = 1;
+        RWG.app.renderMain();
+      },
+      // What is on the screen, after every filter, and nothing else.
+      'hc-sel-all': (el, e, s) => {
+        if (!s.sel) return;
+        filtered().forEach(c => { s.sel[c.id] = 1; });
+        RWG.app.renderMain();
+      },
+      'hc-assign-sel': (el, e, s) => {
+        if (!s.sel) return;
+        const pickEl = $('hc-assign-to');
+        const uid = (pickEl && pickEl.value) || s.assignTo;
+        if (!uid) { U().toast('Choose who they go to'); return; }
+        const ids = Object.keys(s.sel).filter(id => HD().card(id));
+        if (!ids.length) { U().toast('Tick the cards first'); return; }
+        const name = firstName(userName(uid));
+        const already = ids.filter(id => HD().owner(HD().card(id)) === uid).length;
+        s.sel = null; s.assignTo = '';
+        HD().assignMany(ids, uid)
+          .then(n => U().toast(n
+            ? `${plural(n, 'card')} assigned to ${name}${already ? ` (${already} ${already === 1 ? 'was' : 'were'} already theirs)` : ''}`
+            : `${ids.length === 1 ? 'That card was' : 'Those cards were'} already ${name}'s`, true))
+          .catch(err => U().toast(failMsg(err)));
+        RWG.app.renderMain();   // the cache already moved; paint now, settle later
+      },
       'hc-export': () => exportCsv(),
 
       'hc-sort': (el, e, s) => { U().sheetSort(s, columns(), el.dataset.key); RWG.app.renderMain(); },

@@ -11,7 +11,14 @@
    two of us sign, not two cards from the same firm in the same mailbox.
 
      holiday_cards/{id}   one card: who it goes to, where, why, and the
-                          2027 follow-up it is meant to set up.
+                          2027 follow-up it is meant to set up. `why` is
+                          notes-editor HTML (Insert date entries); older
+                          cards hold plain text. assignedTo is who writes
+                          it (missing = whoever added it), with assignedBy,
+                          assignedByName and assignedAt saying who handed
+                          it over and when. No rule change: the update rule
+                          already lets the team edit everything but
+                          addedBy and createdAt.
 
    A season is the card year, July to June, so in January, when the
    follow-ups are being booked, December's list is still the list, and
@@ -218,24 +225,62 @@ RWG.holiday = (function () {
     return ids;
   }
 
-  // Everyone whose name goes on the card: who added it, then who signed on.
+  /* Who writes the card. Carlos, 9 Dec '26: "I would like to be able to
+     assign certain people/prospects in this Holiday Cards area to other
+     agents." Whoever adds a person writes their card unless it is assigned
+     to someone else; then it is that person's card to write, and to follow
+     up on in January. Cards from before assigning existed have no
+     assignedTo, and stay with whoever added them. */
+  const owner = (c) => (c && (c.assignedTo || c.addedBy)) || null;
+
+  // Everyone whose name goes on the card: who writes it, then who signed on.
+  // A person who added a card and then assigned it away is off it, as they
+  // meant to be; one click on "Sign this card too" puts them back.
   function signers(c) {
-    const ids = [c.addedBy].concat(c.cosigners || []).filter(Boolean);
+    const ids = [owner(c)].concat(c.cosigners || []).filter(Boolean);
     return ids.filter((id, i) => ids.indexOf(id) === i);
   }
   const isMine = (c, uid) => !!uid && signers(c).indexOf(uid) >= 0;
+
+  /* The "why" box is the CRM's notes editor now (Insert date, bold, lists),
+     so it is stored as HTML, like a task's note. Anything that wants a
+     line of text from it (the table, the search, the duplicate panel, the
+     export) reads it through here. Cards typed before the change are plain
+     text and come through unchanged. */
+  const ENT = [[/&nbsp;/gi, ' '], [/&lt;/gi, '<'], [/&gt;/gi, '>'], [/&quot;/gi, '"'],
+    [/&#0*39;|&apos;/gi, "'"], [/&#(\d+);/g, (m, n) => String.fromCharCode(Number(n))],
+    [/&amp;/gi, '&']];   // ampersand last, so one decode cannot feed the next
+  function plain(html) {
+    let s = String(html == null ? '' : html);
+    s = s.replace(/<\s*br\s*\/?\s*>/gi, '\n')
+      .replace(/<\s*li\b[^>]*>/gi, '\n• ')
+      .replace(/<\s*\/?\s*(div|p|ul|ol|li|h[1-6])\b[^>]*>/gi, '\n')
+      .replace(/<[^>]*>/g, '');
+    ENT.forEach(e => { s = s.replace(e[0], e[1]); });
+    return s.replace(/ /g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n')
+      .replace(/\n{2,}/g, '\n').trim();
+  }
+  // Room for a season of dated entries. Refused above this rather than
+  // cut, because cutting HTML can cut a tag in half.
+  const WHY_MAX = 20000;
 
   // ── writes ──
   function stripId(o) { const p = Object.assign({}, o); delete p.id; return p; }
   function clean(f) {
     const t = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+    const U = RWG.ui;
+    let why = String(f.why == null ? '' : f.why).trim();
+    if (U && U.cleanHtml) why = U.cleanHtml(why);
+    // The screen refuses a note this long. Anything that gets here anyway is
+    // kept as its words, cut on a word and not inside a tag.
+    if (why.length > WHY_MAX) why = plain(why).slice(0, WHY_MAX / 2).replace(/[&<>]/g, ' ');
     return {
       name: t(f.name, 120),
       category: CATEGORIES.indexOf(f.category) >= 0 ? f.category : 'Client',
       email: t(f.email, 160),
       phone: t(f.phone, 40),
       address: normAddr(f.address),
-      why: t(f.why, 800),
+      why: why,
       followUpType: FOLLOWUPS.indexOf(f.followUpType) >= 0 ? f.followUpType : '',
       followUp: t(f.followUp, 800),
       contactId: f.contactId || null,
@@ -246,6 +291,25 @@ RWG.holiday = (function () {
   }
   const stamp = () => ({ updatedAt: now(), updatedBy: (me && me.id) || null, updatedByName: (me && me.name) || '' });
   const FV = () => window.firebase && firebase.firestore && firebase.firestore.FieldValue;
+
+  // A refused write puts the card back exactly: fields the write added are
+  // taken off again, not left behind on the screen.
+  function restore(c, before) {
+    Object.keys(c).forEach(k => { if (!(k in before)) delete c[k]; });
+    Object.assign(c, before);
+  }
+
+  const nameOf = (uid) => {
+    const u = RWG.data && RWG.data.user ? RWG.data.user(uid) : null;
+    return (u && u.name) || (me && uid === me.id ? me.name || '' : '');
+  };
+  // Who it went to, who sent it and when, so the card can say "assigned
+  // by Carlos, 2 hours ago" the way a task says who gave it to you.
+  const assignFields = (uid) => ({
+    assignedTo: uid, assignedToName: nameOf(uid),
+    assignedBy: (me && me.id) || null, assignedByName: (me && me.name) || '',
+    assignedAt: now()
+  });
 
   /* Each write returns its promise so the screen can say when it failed.
      The one failure everybody will meet first is a rule that has not been
@@ -260,7 +324,7 @@ RWG.holiday = (function () {
       cosigners: [],
       addedBy: (me && me.id) || null, addedByName: (me && me.name) || '',
       createdAt: now()
-    }, stamp());
+    }, assignFields(f.assignedTo || (me && me.id) || null), stamp());
     cache.cards.unshift(c); changed();
     return ref.set(stripId(c)).then(() => c).catch(e => {
       cache.cards = cache.cards.filter(x => x.id !== c.id); changed();
@@ -272,12 +336,37 @@ RWG.holiday = (function () {
     const c = card(id); if (!c) return Promise.reject(new Error('That card is no longer on the list.'));
     const before = Object.assign({}, c);
     const patch = Object.assign(clean(f), stamp());
+    // Only a real change of hands is stamped, so opening a card and saving
+    // a new address does not make it look freshly assigned.
+    if (f.assignedTo && f.assignedTo !== owner(c)) Object.assign(patch, assignFields(f.assignedTo));
     Object.assign(c, patch); changed();
     return db().collection(COLL).doc(id).update(patch).then(() => c).catch(e => {
-      Object.assign(c, before); changed();
+      restore(c, before); changed();
       throw e;
     });
   }
+
+  /* Hand one card or many to a teammate, in one write, so a partner moving
+     twenty cards sees one repaint and one answer. Cards already theirs are
+     left alone. Resolves with how many actually moved. */
+  function assignMany(ids, uid) {
+    if (!uid) return Promise.resolve(0);
+    const list = (ids || []).map(card).filter(c => c && owner(c) !== uid);
+    if (!list.length) return Promise.resolve(0);
+    const befores = list.map(c => Object.assign({}, c));
+    const b = db().batch();
+    list.forEach(c => {
+      const patch = Object.assign(assignFields(uid), stamp());
+      Object.assign(c, patch);
+      b.update(db().collection(COLL).doc(c.id), patch);
+    });
+    changed();
+    return b.commit().then(() => list.length).catch(e => {
+      list.forEach((c, i) => restore(c, befores[i])); changed();
+      throw e;
+    });
+  }
+  const assign = (id, uid) => assignMany([id], uid);
 
   function setStatus(id, status) {
     const c = card(id); if (!c) return Promise.resolve(null);
@@ -288,7 +377,7 @@ RWG.holiday = (function () {
     }, stamp());
     Object.assign(c, patch); changed();
     return db().collection(COLL).doc(id).update(patch).catch(e => {
-      Object.assign(c, before); changed();
+      restore(c, before); changed();
       throw e;
     });
   }
@@ -332,10 +421,10 @@ RWG.holiday = (function () {
     COLL, CATEGORIES, CATEGORY_HINT, FOLLOWUPS, STATUSES, statusLabel, nextStatus,
     season, seasonOf, dueDate,
     init, teardown, isStarted, error,
-    all, card, signers, isMine,
+    all, card, owner, signers, isMine, plain, WHY_MAX,
     normAddr, addrLine, mailable,
     matches, suspects, phoneKey, emailKey, nameTokens, nameMatch, addrKey, fold,
-    add, save, setStatus, cosign, remove,
+    add, save, setStatus, cosign, assign, assignMany, remove,
     _cache: cache
   };
 })();

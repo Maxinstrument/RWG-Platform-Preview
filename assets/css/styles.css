@@ -2077,3 +2077,15 @@ button.chip.cs-task:focus-visible{outline:none;box-shadow:0 0 0 2px var(--card),
 .hc-env{line-height:1.4;margin-top:2px;}
 .hc-when{opacity:.75;margin-top:2px;}
 .hc-dup-on{margin-top:2px;font-weight:600;}
+/* Assigning cards (Carlos, 9 Dec '26): the writer in bold, the banner that
+   tells you a card was assigned to you, and the Select bar, after Tasks. */
+.hc-from b{color:var(--navy);font-weight:700;}
+.hc-handed{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:8px 12px;border-radius:10px;
+  background:var(--tier-gold-bg);border:1px solid rgba(194,161,77,.4);color:var(--ink);font-size:13px;font-weight:600;max-width:72ch;}
+.hc-selbar{padding:8px 12px;border:1px solid rgba(194,161,77,.45);border-radius:10px;background:rgba(194,161,77,.07);}
+.hc-selbar .tb-word{font-size:13px;color:var(--muted);white-space:nowrap;}
+.hc-selbar select{width:auto;min-width:180px;}
+.hc-selbar-gap{width:6px;}
+.hc-namecell{display:flex;gap:9px;align-items:flex-start;}
+.hc-pick{width:16px;height:16px;margin-top:2px;flex:none;accent-color:var(--gold);cursor:pointer;}
+.hc-table tr.hc-picked td{background:rgba(194,161,77,.08);}
