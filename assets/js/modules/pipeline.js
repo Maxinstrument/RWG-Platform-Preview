@@ -225,8 +225,24 @@ window.RWG = window.RWG || {};
       </div>`;
     }).join('');
     return barHtml(isAdmin) + `
-      <div class="board">${cols}</div>`;
+      <div class="board pl-board">${cols}</div>`;
   }
+
+  /* The board ends where the window ends, so the bar that moves it left and
+     right is always on screen (Carlos, 23 Dec '26: he had to scroll to the
+     bottom of the page to find it). What sits above the board changes height
+     — the toolbar wraps in a narrow window — so it is measured, not guessed.
+     Kept on the page root, not on the board: the board is rebuilt on every
+     repaint, and it has to come back at the right height or each column
+     loses its place. A phone keeps its own layout; there you swipe. */
+  function fitBoard() {
+    const b = document.querySelector('.pl-board'); if (!b) return;
+    const top = b.getBoundingClientRect().top + window.scrollY;
+    document.documentElement.style.setProperty('--pl-board-h', Math.max(220, Math.floor(window.innerHeight - top - 10)) + 'px');
+  }
+  window.addEventListener('resize', fitBoard);
+  // The toolbar can wrap without the window changing size: a count grows, a font arrives.
+  const barWatch = window.ResizeObserver ? new ResizeObserver(fitBoard) : null;
 
   /* The three lists cut across the tracks on purpose: a Monday meeting asks
      "what are we chasing" and "what do we decide", not "on which board". */
@@ -257,7 +273,7 @@ window.RWG = window.RWG || {};
     const lost = lostCount(pl.id);
 
     return `
-      <div class="filterbar pl-bar" style="flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px">
+      <div class="filterbar pl-bar"><div class="pl-bar-main">
         ${tabs}
         <span class="pl-divider"></span>
         ${modeBtn('hit', '★ Hit List', 'What each advisor is going after this week')}
@@ -268,9 +284,10 @@ window.RWG = window.RWG || {};
         <span class="topbar-spacer"></span>
         ${lost ? `<button class="chip tier-low pl-lost-chip" data-action="cs-lost-list"
           title="The opportunities on this track that did not close — opens the list">Lost · ${lost}</button>` : ''}
-        <select id="pl-agent" class="fbar-select" style="width:auto"
+        <select id="pl-agent" class="fbar-select"
           title="Every opportunity this person is on — the ones they own and the ones they are working alongside someone else"><option value="">All agents</option>${agentOpts}</select>
-        <button class="btn btn-gold btn-sm" data-action="cs-new">＋ New opportunity</button>
+        </div>
+        <button class="btn btn-gold btn-sm pl-new" data-action="cs-new" title="New opportunity"><span>＋ New<span class="pl-new-word"> opportunity</span></span></button>
       </div>`;
   }
 
@@ -670,6 +687,12 @@ window.RWG = window.RWG || {};
           .then(() => { closeBothLayers(); RWG.app.renderMain(); U().toast('Marked lost — it stays browsable in All cases', true); })
           .catch(err => U().toast('Could not save: ' + err.message));
       }
+    },
+
+    onEnter() {
+      fitBoard();
+      const bar = document.querySelector('.pl-bar');
+      if (barWatch) { barWatch.disconnect(); if (bar) barWatch.observe(bar); }
     },
 
     render(view, user, ctx) {
