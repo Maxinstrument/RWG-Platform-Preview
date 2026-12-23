@@ -60,19 +60,32 @@ window.RWG = window.RWG || {};
         `<option value="${w.id}" ${w.id === cur ? 'selected' : ''}>${esc(w.label)}</option>`).join('')}</select>
       <div id="of-wait-other" class="of-other" ${cur === 'other' ? '' : 'hidden'}><label class="lbl">Notes</label>${waitNote('of-wait-note', c)}</div></div>`;
   document.addEventListener('change', (e) => {
-    if (!e.target || e.target.id !== 'of-wait') return;
-    const box = el('of-wait-other'); if (!box) return;
-    box.hidden = e.target.value !== 'other';
-    if (!box.hidden && el('of-wait-note')) el('of-wait-note').focus();
+    const t = e.target; if (!t) return;
+    if (t.id === 'of-wait') openNotes('of-wait', t.value === 'other');
+    if (t.id === 'of-along') {
+      const both = document.querySelector('input[name="of-gate"][value="both"]');
+      if (both && t.value) both.checked = true;          // choosing a reason is choosing "both"
+      openNotes('of-along', t.value === 'Other');
+    }
+    if (t.name === 'of-gate') openNotes('of-along', t.value === 'both' && val('of-along') === 'Other');
   });
+  function openNotes(id, on) {
+    const box = el(id + '-other'); if (!box || box.hidden === !on) return;
+    box.hidden = !on;
+    if (on && el(id + '-note')) el(id + '-note').focus();
+  }
   const NO_NOTE = 'Type what you are waiting on, or pick one of the others';
   // What a card is waiting on, in words. "Other" on its own says nothing, so
   // the latest thing written in its notes speaks for it.
   function waitText(c, n) {
     const label = F().waitingLabel(c.waitingOn);
-    if (c.waitingOn !== 'other') return label;
-    const M = RWG._casesModule, t = M ? M.detailsPreview(c.waitingNote) : '';
-    return t ? (n ? M.clip(t, n) : t) : label;
+    return c.waitingOn === 'other' ? latest(c.waitingNote, n) || label : label;
+  }
+  // Why it runs beside the lead, the same way.
+  const alongText = (c, n) => (c.alongside === 'Other' && latest(c.alongsideNote, n)) || c.alongside || '';
+  function latest(note, n) {
+    const M = RWG._casesModule, t = M ? M.detailsPreview(note) : '';
+    return t && n ? M.clip(t, n) : t;
   }
   // Leaving Presentation Scheduled ticks the booked presentation off, so it
   // cannot also be the answer to "what happens next".
@@ -203,8 +216,10 @@ window.RWG = window.RWG || {};
       One at a time is the rule. Which is it?
       ${landed ? `<label class="of-opt"><input type="radio" name="of-gate" value="met"> We already had their Funding Meeting, so this one is next</label>` : ''}
       ${canSwap ? `<label class="of-opt"><input type="radio" name="of-gate" value="swap"> This one is the lead now. ${esc(nameOf(lead))} goes back to Identified</label>` : ''}
-      <label class="of-opt"><input type="radio" name="of-gate" value="both"> It can’t wait, so both run at once because of:
-        <select id="of-along" aria-label="Why it cannot wait"><option value="">Pick a reason</option>${F().ALONGSIDE.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
+      <label class="of-opt"><input type="radio" name="of-gate" value="both"> Both run at once, because of:
+        <select id="of-along" aria-label="Why both run at once"><option value="">Pick a reason</option>${F().ALONGSIDE.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
+      <div id="of-along-other" class="of-other" hidden><label class="lbl">Why both at once?</label>${U().noteEditor({ id: 'of-along-note',
+        value: c.alongsideNote || '', minHeight: '84px', placeholder: 'For example: they asked for both in the meeting' })}</div>
       <div class="hint">Neither? Cancel, and it waits at Identified for the Funding Meeting or the next review.</div>
     </div>`;
   }
@@ -214,8 +229,10 @@ window.RWG = window.RWG || {};
     if (!pick) return { error: 'Pick how this runs with the family’s lead' };
     if (pick.value === 'both') {
       const why = val('of-along');
-      if (!why) return { error: 'Why can’t this one wait?' };
-      return { patch: { alongside: why } };
+      if (!why) return { error: 'Pick why both run at once' };
+      if (why !== 'Other') return { patch: { alongside: why } };
+      if (!U().noteText('of-along-note')) return { error: 'Type why both run at once, or pick one of the others' };
+      return { patch: { alongside: why, alongsideNote: U().noteRead('of-along-note') } };
     }
     if (pick.value === 'met') return { patch: { lead: true },
       before: () => SD().patchFlow(lead.recordId, { fundingMeetingAt: F().today() }) };
@@ -362,7 +379,7 @@ window.RWG = window.RWG || {};
   function facts(c) {
     const out = [];
     if (c.lead && F().leadActive(c)) out.push('<span class="of-chip of-gold" title="The one this family is working on now">Lead</span>');
-    else if (c.alongside && F().isOpen(c) && F().stage(c) !== 'uncovered') out.push(`<span class="of-chip" title="Running at the same time as the family’s lead">Alongside: ${esc(c.alongside)}</span>`);
+    else if (c.alongside && F().isOpen(c) && F().stage(c) !== 'uncovered') out.push(`<span class="of-chip" title="Running at the same time as the family’s lead: ${esc(alongText(c))}"><span class="of-cut">Alongside: ${esc(alongText(c, 60))}</span></span>`);
     if (c.waitingOn) out.push(`<span class="of-chip" title="Waiting on: ${esc(waitText(c))}"><span class="of-cut">${esc(waitText(c, 60))}</span></span>`);
     if (c.saidNoAt && F().stage(c) === 'uncovered') out.push(`<span class="of-chip" title="They said no ${esc(nice(F().keyOf(c.saidNoAt)))}">Said no: ${esc(String(c.saidNoReason || '').split(' — ')[0])}</span>`);
     return out.join('');
@@ -560,6 +577,7 @@ window.RWG = window.RWG || {};
     if (c.saidNoAt) line.push('Said no ' + nice(F().keyOf(c.saidNoAt)) + (c.saidNoReason ? '. ' + plain(c.saidNoReason) : ''));
     if (l && l.due && l.kind !== 'review' && l.kind !== 'meeting') line.push((l.kind === 'extended' ? 'Extended to ' : 'Time limit ') + nice(l.due));
     const active = open && F().stage(c) !== 'uncovered';
+    if (active && !c.lead && c.alongside === 'Other') line.push('Both at once: ' + alongText(c));   // the chip is cut, this is not
     const on = (w) => other ? w.id === 'other' : c.waitingOn === w.id;
     return `
       ${team ? `<div class="of-why"><b>In Team Review:</b> ${esc(team)}</div>` : ''}

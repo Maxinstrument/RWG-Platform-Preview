@@ -41,12 +41,13 @@ RWG.scorecardData = (function () {
                          the card moves on, so picking Other again finds it
          starWeek        Monday it was starred for; an old Monday is no star
          lead, alongside one opportunity at a time per household
+         alongsideNote   why both run at once, when alongside is Other (editor HTML)
          saidNo*         the last no: when, why. Never cleared by a move
          teamReview*     who put it in front of the team, when and why
          teamDecidedAt   the last time the team settled it
          firstPresentedAt, fundingMeetingAt   stamped once, never erased */
     'sortedAt', 'meetingAt', 'extendedUntil', 'reviewAt', 'waitingOn', 'waitingNote',
-    'starWeek', 'starBy', 'lead', 'alongside', 'saidNoAt', 'saidNoReason',
+    'starWeek', 'starBy', 'lead', 'alongside', 'alongsideNote', 'saidNoAt', 'saidNoReason',
     'teamReviewAt', 'teamReviewBy', 'teamReviewWhy', 'teamDecidedAt',
     'firstPresentedAt', 'fundingMeetingAt'];
 

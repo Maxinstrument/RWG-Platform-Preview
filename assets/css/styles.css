@@ -652,6 +652,8 @@ table.data .cell-name,table.data .cell-sub{line-height:1.25;}
 .board-col{flex:0 0 290px;background:rgba(14,36,64,.035);border:1px solid var(--line);border-radius:13px;display:flex;flex-direction:column;min-height:280px;max-height:calc(100vh - 220px);}
 /* Opportunities: the board fills the window down to its own scrollbar; see
    fitBoard() in modules/pipeline.js, which measures the height. */
+/* A long note is cut to fit its column; it never widens the column. */
+.pl-board .board-col{min-width:0;}
 @media (min-width:761px){
   .pl-board{height:var(--pl-board-h,calc(100vh - 182px));padding-bottom:6px;}
   .pl-board .board-col{min-height:0;max-height:none;}

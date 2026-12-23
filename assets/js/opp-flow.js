@@ -50,7 +50,7 @@ RWG.flow = (function () {
 
   // What earns a second opportunity its place beside the lead.
   const ALONGSIDE = ['Retirement or DROP exit', 'Maturing annuity or CD', 'Term conversion deadline',
-    'Health change', 'Another hard date'];
+    'Health change', 'Another hard date', 'Other'];        // Other says why in alongsideNote, never blank
 
   // ── days, as Eastern calendar dates ───────────────────────
   // Turning a moment into an Eastern date is slow enough to feel on a full
