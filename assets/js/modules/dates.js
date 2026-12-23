@@ -139,10 +139,10 @@ window.RWG = window.RWG || {};
         out.push({
           kind: 'anniversary', icon: '📜', when: n.when, inDays: n.inDays,
           title: (c.title || c.clientName || '(no name)') + ' — policy anniversary, year ' + n.years,
-          sub: SC().productName(c.product) + ' · a review is due', advisor: c.agentName || '',
+          sub: SC().productName(c.product) + ' · policy anniversary', advisor: c.agentName || '',
           hhId: c.householdId || null,
           key: 'an:' + c.recordId + ':' + n.when.getFullYear(),
-          remindTitle: 'Annual review — ' + (c.clientName || c.title || '') + ' (policy year ' + n.years + ')'
+          remindTitle: 'Policy anniversary: ' + (c.clientName || c.title || '') + ' (year ' + n.years + ')'
         });
       });
     }
@@ -395,7 +395,7 @@ window.RWG = window.RWG || {};
       </div>
       <p class="muted" style="font-size:12px;margin:10px 2px 0">
         ⏰ turns a date into a task — say what it is, who does it and when. It defaults to the household's advisor, three days ahead.
-        Anniversaries come from confirmed closes; year one is the first annual review.
+        Anniversaries come from funded business. Client reviews are booked separately, from the Funding Meeting on.
       </p>`;
   }
 

@@ -128,7 +128,7 @@ window.RWG = window.RWG || {};
           </tr>`;
         }).join('')}</tbody></table></div>
       <p class="muted" style="font-size:12.5px;padding:10px 2px 0">None of this counts on the scorecard until confirmed — ${U().money(Math.round(heldBack))} is sitting outside the numbers.</p>`
-      : `<p class="muted" style="font-size:13.5px;padding:6px 2px">Nothing waiting. Cases pushed to Won land here.</p>`;
+      : `<p class="muted" style="font-size:13.5px;padding:6px 2px">Nothing waiting. Business marked Funded lands here for you to verify.</p>`;
 
     // advisor-marked losses, last 30 days, newest first
     const losses = SD().cases()
@@ -145,7 +145,7 @@ window.RWG = window.RWG || {};
           <td class="num">${U().money(Math.round(SC().deriveCase(c).revenue))}</td>
           <td><span class="cell-sub">${U().fmtRelative(Date.parse(c.lostAt))}</span></td>
         </tr>`).join('')}</tbody></table></div>
-      <p class="muted" style="font-size:12.5px;padding:10px 2px 0">Nothing to do here. Losses stay an advisor decision — they just stop being invisible.</p>`
+      <p class="muted" style="font-size:12.5px;padding:10px 2px 0">From January 2027 a partner marks Lost, from Team Review. The ones here were marked by an advisor before that.</p>`
       : `<p class="muted" style="font-size:13.5px;padding:6px 2px">No advisor-marked losses in the last 30 days.</p>`;
 
     // lost reasons, 90 days
@@ -161,7 +161,7 @@ window.RWG = window.RWG || {};
 
     return `
       <div class="card" style="margin-bottom:18px">
-        <div class="card-head"><h3>Won, pending your verification</h3><span class="sub">${rows.length}</span></div>
+        <div class="card-head"><h3>Funded, pending your verification</h3><span class="sub">${rows.length}</span></div>
         ${pendTable}
       </div>
       <div class="card" style="margin-bottom:18px">
@@ -282,7 +282,7 @@ window.RWG = window.RWG || {};
               <span class="pill-soft">${esc(SC().productName(c.product))}</span>
               ${hh ? `<button class="pill-soft" style="cursor:pointer" data-action="hh-goto" data-id="${esc(hh.id)}">${U().icon('household','ic-inline')} ${esc(hh.name)}</button>` : ''}
               <span class="pill-soft">Pushed by ${esc(c.agentName || '—')}${c.pendingCloseAt ? ' · ' + U().fmtRelative(Date.parse(c.pendingCloseAt)) : ''}</span>
-              ${already ? '<span class="chip tier-high">Already closed — editing the record</span>' : '<span class="chip tier-medium">Pending verification</span>'}
+              ${already ? '<span class="chip tier-high">Already funded. You are editing the record</span>' : '<span class="chip tier-medium">Pending verification</span>'}
             </div>
           </div>
         </div>
@@ -439,7 +439,7 @@ window.RWG = window.RWG || {};
             const worth = U().money(Math.round(headline(c)));
             st.reviewId = null; st.form = null; st.formId = null; st.splits = null; st.splitsId = null;
             RWG.app.nav('inbox');
-            U().toast('Closed and confirmed · ' + worth, true);
+            U().toast('Funded and confirmed · ' + worth, true);
             // Nothing launches without asking: the close offers Policy
             // Delivery and Onboarding through the same prompt as the board.
             if (RWG.wfPrompt) RWG.wfPrompt(c.recordId);

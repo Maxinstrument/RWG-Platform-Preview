@@ -29,6 +29,27 @@ RWG.scorecardData = (function () {
     (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
       : 'case_' + Date.now().toString(36) + (++_seq);
 
+  const FLOW_FIELDS = [
+    /* The January 2027 stages (approved 23 Dec '26) — see opp-flow.js,
+       which is the only file that decides what any of these MEAN.
+         sortedAt        the card has been placed under the new stages
+         meetingAt       'yyyy-mm-dd' the presentation is booked for
+         extendedUntil   the one extension past 30 days, tied to a meeting
+         reviewAt        'yyyy-mm-dd' an Identified card comes back up
+         waitingOn       client | spouse_cpa | docs | numbers | price | other
+         waitingNote     what "other" is, in the notes editor's HTML. Kept when
+                         the card moves on, so picking Other again finds it
+         starWeek        Monday it was starred for; an old Monday is no star
+         lead, alongside one opportunity at a time per household
+         saidNo*         the last no: when, why. Never cleared by a move
+         teamReview*     who put it in front of the team, when and why
+         teamDecidedAt   the last time the team settled it
+         firstPresentedAt, fundingMeetingAt   stamped once, never erased */
+    'sortedAt', 'meetingAt', 'extendedUntil', 'reviewAt', 'waitingOn', 'waitingNote',
+    'starWeek', 'starBy', 'lead', 'alongside', 'saidNoAt', 'saidNoReason',
+    'teamReviewAt', 'teamReviewBy', 'teamReviewWhy', 'teamDecidedAt',
+    'firstPresentedAt', 'fundingMeetingAt'];
+
   const CASE_FIELDS = ['recordId', 'agentUid', 'agentName', 'clientName', 'product', 'source',
     'state', 'amount', 'aum', 'coCreditUids', 'coCreditNames',
     'openedWeek', 'submittedAt', 'closedAt', 'createdAt', 'createdBy', 'updatedAt',
@@ -41,7 +62,7 @@ RWG.scorecardData = (function () {
     'rate', 'premiumAnnual', 'benefit', 'renewalAnnual', 'applied',
     'pendingCloseAt', 'closeNote', 'a360Recorded', 'lostBy', 'lostAt',
     // the reopen trail (22 Aug '26) — see reopenCase()
-    'reopenedAt', 'reopenedBy', 'reopenedFrom'];
+    'reopenedAt', 'reopenedBy', 'reopenedFrom'].concat(FLOW_FIELDS);
 
   // Passed through buildCase untouched (null when absent), so no edit
   // modal anywhere can silently strip them.
@@ -49,17 +70,21 @@ RWG.scorecardData = (function () {
     'benefit', 'renewalAnnual', 'applied', 'pendingCloseAt', 'closeNote',
     'a360Recorded', 'lostBy', 'lostAt', 'lostFromStage',
     'reopenedAt', 'reopenedBy', 'reopenedFrom',
-    'title', 'sourceNote', 'details'];   // the opportunity window (phase 5.6)
+    'title', 'sourceNote', 'details']    // the opportunity window (phase 5.6)
+    .concat(FLOW_FIELDS);
 
   const cache = { cases: [], weeks: [], agents: {} };
-  let onChange = () => {};
+  /* Counts every change to the list above, so whoever keeps an index of it
+     (opp-flow.js: which cards belong to one family) knows when to redo it. */
+  let ver = 0, tell = () => {};
+  const onChange = () => { ver++; tell(); };
   let me = null;
   let unsubs = [];
   let started = false;
 
   function init(profile, cb) {
     me = profile;
-    onChange = cb || (() => {});
+    tell = cb || (() => {});
     if (!db()) { console.warn('scorecardData.init: Firebase not ready'); return; }
     teardown();
     started = true;
@@ -86,7 +111,7 @@ RWG.scorecardData = (function () {
   function teardown() {
     unsubs.forEach(u => { try { u(); } catch (e) {} });
     unsubs = []; started = false;
-    cache.cases = []; cache.weeks = [];
+    cache.cases = []; cache.weeks = []; ver++;
   }
   const isStarted = () => started;
 
@@ -164,6 +189,12 @@ RWG.scorecardData = (function () {
     const existing = input.recordId ? caseById(input.recordId) : null;
     const row = buildCase(input, existing);
     if (!row.agentUid) return Promise.reject(new Error('a case needs an agentUid'));
+    /* Born under the new stages, so there is nothing to sort — and the
+       clock needs a start: a new card is in its stage as of now. */
+    if (!existing) {
+      if (!row.sortedAt) row.sortedAt = nowISO();
+      if (!row.stageAt) row.stageAt = nowISO();
+    }
     // optimistic local update
     const i = cache.cases.findIndex(c => c.recordId === row.recordId);
     if (i >= 0) cache.cases[i] = row; else cache.cases.push(row);
@@ -235,7 +266,17 @@ RWG.scorecardData = (function () {
   // stamp (the rules would refuse anyway), so history is safe from a
   // mis-drag. Won is NOT reachable here: closing goes through the
   // close review, which is the only writer of closedAt.
-  function setPipelineStage(recordId, stageId) {
+  /* `extra` rides in the same write: the meeting date, the review date, the
+     reason. One move is one document write, so a card can never be seen
+     half-moved — on a new stage with the last stage's dates still on it. */
+  const writeRow = (row, what) => {
+    const i = cache.cases.findIndex(c => c.recordId === row.recordId);
+    if (i >= 0) cache.cases[i] = row;
+    onChange();
+    return db().collection('cases').doc(row.recordId).set(row).then(() => row)
+      .catch(e => { console.error(what + ':', e && e.message); throw e; });
+  };
+  function setPipelineStage(recordId, stageId, extra) {
     const existing = caseById(recordId);
     if (!existing) return Promise.reject(new Error('case not found: ' + recordId));
     const P = RWG.pipelines;
@@ -255,15 +296,48 @@ RWG.scorecardData = (function () {
     // moves for any edit, so it cannot answer "how long has this been
     // sitting here" — which is the whole question at a Monday meeting.
     const row = Object.assign({}, existing, { stageId: stageId, stageAt: nowISO(), updatedAt: nowISO() });
+    /* A new stage starts clean: the deadline, the extension and the reason
+       it was waiting belonged to the stage it left. What the card must
+       remember for good is stamped once and never cleared here. */
+    if (P.aliasStage(existing.stageId) !== stageId) {
+      row.extendedUntil = null; row.waitingOn = null;
+      if (stageId !== 'uncovered') row.reviewAt = null;
+    }
+    row.teamReviewAt = null; row.teamReviewBy = null; row.teamReviewWhy = null;
+    if (!row.sortedAt) row.sortedAt = nowISO();
+    Object.assign(row, extra || {});
+    const told = !!extra && 'firstPresentedAt' in extra;   // asked and answered, blank included
+    if (!row.firstPresentedAt && !told && (stageId === 'pres-ran' || bucket === 'Submitted')) {
+      const from = P.stageForCase(existing);
+      if (from === 'pres-ran') {
+        // Already presented before this date was kept: the day it entered
+        // that stage is the nearest true answer.
+        const t = Date.parse(existing.stageAt || '');
+        if (t) row.firstPresentedAt = S().easternDateKey(t);
+      } else if (P.bucketOf(existing.product, from) === 'Opened') {
+        // The meeting day when there was one, because the click may come later.
+        const met = String(row.meetingAt || '');
+        const today = S().easternDateKey(Date.now());
+        row.firstPresentedAt = (met && met <= today) ? met : today;
+      }
+      // Already past Application with no date on file: unknown stays
+      // unknown. A made-up date would be worse than a blank one.
+    }
     if (bucket === 'Submitted' && !row.submittedAt) row.submittedAt = nowISO();
     if (bucket === 'Submitted' && row.state === 'Opened') row.state = 'Submitted';
     if (bucket === 'Lost') { row.state = 'Lost'; }
+    return writeRow(row, 'set pipeline stage');
+  }
 
-    const i = cache.cases.findIndex(c => c.recordId === recordId);
-    if (i >= 0) cache.cases[i] = row;
-    onChange();
-    return db().collection('cases').doc(recordId).set(row)
-      .catch(e => { console.error('set pipeline stage:', e && e.message); throw e; });
+  /* Change what a card says about itself without moving it: the star, who
+     is lead, what it is waiting on. Only the fields declared above — a
+     stage, a stamp or the money cannot be changed through this door. */
+  function patchFlow(recordId, patch) {
+    const existing = caseById(recordId);
+    if (!existing) return Promise.reject(new Error('case not found: ' + recordId));
+    const row = Object.assign({}, existing, { updatedAt: nowISO() });
+    Object.keys(patch || {}).forEach(k => { if (FLOW_FIELDS.indexOf(k) >= 0) row[k] = patch[k]; });
+    return writeRow(row, 'update card');
   }
 
   // Mark a case lost, always with a reason — the only honest signal
@@ -279,6 +353,9 @@ RWG.scorecardData = (function () {
       stageId: 'lost', state: 'Lost', pendingClose: false,
       lostReason: (reason || 'Other') + (note ? ' — ' + note : ''),
       lostBy: (me && me.id) || null, lostAt: nowISO(),
+      // Off the team's list and off the hit list. `lead` stays: a lost lead
+      // is what starts the household's seven days.
+      teamReviewAt: null, teamReviewBy: null, teamReviewWhy: null, starWeek: null,
       updatedAt: nowISO()
     });
     const i = cache.cases.findIndex(c => c.recordId === recordId);
@@ -569,9 +646,9 @@ RWG.scorecardData = (function () {
     cases, casesWithMoney, casesForAgent, caseById, withMoney,
     weeks, weekFor, weeksForWeek, weekId,
     agentsConfig, agentConfig,
-    buildCase, saveCase, setCaseState, setPipelineStage, backfillStages, markLost, reopenCase,
+    buildCase, saveCase, setCaseState, setPipelineStage, patchFlow, backfillStages, markLost, reopenCase,
     pushWon, confirmClose, sendBack, deleteCase, adminSetStamps,
     saveWeek, saveDaily, saveAgentsConfig, importCase, importWeek, healNames,
-    CASE_FIELDS, _cache: cache
+    CASE_FIELDS, version: () => ver, _cache: cache
   };
 })();

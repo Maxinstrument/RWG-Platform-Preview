@@ -64,10 +64,25 @@ window.RWG = window.RWG || {};
   /* ── Field declarations ───────────────────────────────────
      type drives the operators and the comparison:
        text | number | date | enum | bool
-     get(row) returns the comparable value; fmt(v) the display.
+     get(row) returns the comparable value; fmt(v) the display. say(row) is
+     for the rare field whose words need more of the row than its value.
      `list: true` says get() hands back SEVERAL values at once — the
      people on a case — and every comparison then runs member by
      member, so the operators and the picker stay exactly as they are. */
+  const F = () => RWG.flow;
+  /* The next-step index is one pass over every open task. Kept for the
+     length of one paint, so a 200-row report walks the list once. */
+  let stepIdx = null;
+  const step = (c) => {
+    if (!stepIdx) { stepIdx = F().stepIndex(); setTimeout(() => { stepIdx = null; }, 0); }
+    return stepIdx[c.recordId] || null;
+  };
+  const HIT_LIST = { name: 'This week’s Hit List', builtin: true, src: 'cases',
+    filters: [{ field: 'hit', op: 'yes', value: '' }],
+    cols: ['agentName', 'title', 'product', 'stage', 'premium', 'revenue', 'waitingOn', 'nextStep', 'nextDue'],
+    sortCol: 'agentName' };
+  const allSaved = () => [HIT_LIST].concat(st.saved || []);
+
   const FIELDS = {
     cases: () => {
       const stages = [];
@@ -82,8 +97,9 @@ window.RWG = window.RWG || {};
           options: () => (SC().PRODUCTS || []).map(p => p.name) },
         { k: 'stage',      label: 'Stage',         type: 'enum',   get: c => P().stageLabel(c.product, P().stageForCase(c)) || '',
           options: () => stages },
-        { k: 'state',      label: 'State',         type: 'enum',   get: c => c.state || '',
-          options: () => ['Opened', 'Submitted', 'Closed', 'Lost'] },
+        // The stored word is still "Closed"; everybody reads "Funded".
+        { k: 'state',      label: 'State',         type: 'enum',   get: c => c.state === 'Closed' ? 'Funded' : (c.state || ''),
+          options: () => ['Opened', 'Submitted', 'Funded', 'Lost'] },
         { k: 'agentName',  label: 'Advisor (owner)', type: 'enum', get: c => c.agentName || '', options: userNames },
         /* The owner is one name; a case is often several people. This is
            the field for "everything Alejandro is on", where Advisor (owner)
@@ -102,12 +118,26 @@ window.RWG = window.RWG || {};
         { k: 'renewal',    label: 'Renewal / yr',  type: 'number', get: c => Number(c.renewalAnnual) || 0, fmt: money },
         { k: 'openedWeek', label: 'Opened',        type: 'date',   get: c => dayKey(c.openedWeek) },
         { k: 'submittedAt', label: 'Submitted',    type: 'date',   get: c => dayKey(c.submittedAt) },
-        { k: 'closedAt',   label: 'Closed',        type: 'date',   get: c => dayKey(c.closedAt) },
+        { k: 'closedAt',   label: 'Funded',        type: 'date',   get: c => dayKey(c.closedAt) },
         { k: 'daysOpen',   label: 'Days open',     type: 'number',
           get: c => { const a = Date.parse((c.openedWeek || '') + 'T12:00:00'); const b = c.closedAt ? Date.parse(c.closedAt) : Date.now();
             return (a && b) ? Math.max(0, Math.round((b - a) / 86400000)) : 0; } },
         { k: 'lostReason', label: 'Lost reason',   type: 'text',   get: c => c.lostReason || '' },
-        { k: 'pending',    label: 'Awaiting partner', type: 'bool', get: c => !!(c.pendingClose && !c.closedAt) }
+        { k: 'pending',    label: 'Awaiting partner', type: 'bool', get: c => !!(c.pendingClose && !c.closedAt) },
+        /* The January 2027 stages. Everything here is read through
+           RWG.flow, so a report and the board cannot disagree. */
+        { k: 'hit',        label: 'On this week’s Hit List', type: 'bool', get: c => F().starred(c) },
+        { k: 'team',       label: 'In Team Review', type: 'bool',  get: c => !!F().teamReason(c) },
+        { k: 'teamWhy',    label: 'Why Team Review', type: 'text', get: c => F().teamReason(c) || '' },
+        { k: 'lead',       label: 'Household lead', type: 'bool',  get: c => !!c.lead && F().leadActive(c) },
+        { k: 'waitingOn',  label: 'Waiting on',    type: 'enum',   get: c => F().waitingLabel(c.waitingOn),
+          say: c => c.waitingOn === 'other' ? 'Other: ' + RWG.flowUI.waitText(c) : F().waitingLabel(c.waitingOn),
+          options: () => F().WAITING.map(w => w.label) },
+        { k: 'nextStep',   label: 'Next step',     type: 'text',   get: c => { const t = step(c); return t ? t.title : ''; } },
+        { k: 'nextDue',    label: 'Next step date', type: 'date',  get: c => { const t = step(c); return t ? dayKey(t.dueDate) : ''; } },
+        { k: 'limit',      label: 'Time limit',    type: 'date',   get: c => { const l = F().limit(c); return (l && l.due) || ''; } },
+        { k: 'firstPres',  label: 'First presented', type: 'date', get: c => dayKey(c.firstPresentedAt) },
+        { k: 'saidNo',     label: 'Said no',       type: 'text',   get: c => c.saidNoReason || '' }
       ];
     },
     contacts: () => [
@@ -343,7 +373,7 @@ window.RWG = window.RWG || {};
     const colBoxes = fields(st.src).map(f =>
       `<label class="checkitem"><input type="checkbox" data-rp="col" data-k="${esc(f.k)}" ${on.indexOf(f.k) >= 0 ? 'checked' : ''}> ${esc(f.label)}</label>`).join('');
 
-    const savedList = (st.saved || []);
+    const savedList = allSaved();
     const savedOpts = savedList.map((r, i) =>
       `<option value="${i}" ${st.loadedName === r.name ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
 
@@ -382,7 +412,7 @@ window.RWG = window.RWG || {};
         <span class="topbar-spacer"></span>
         <button class="btn btn-ghost btn-sm" data-action="rp-reset">Start over</button>
         ${ctx.isAdmin ? `<button class="btn btn-ghost btn-sm" data-action="rp-save">Save as…</button>` : ''}
-        ${ctx.isAdmin && st.loadedName ? `<button class="btn btn-quiet btn-sm" data-action="rp-forget">Delete saved</button>` : ''}
+        ${ctx.isAdmin && st.loadedName && st.loadedName !== HIT_LIST.name ? `<button class="btn btn-quiet btn-sm" data-action="rp-forget">Delete saved</button>` : ''}
         <button class="btn btn-gold" data-action="rp-run">Run report</button>
       </div>
     </div>`;
@@ -406,7 +436,7 @@ window.RWG = window.RWG || {};
 
     const body = rows.slice(0, 400).map(r => `<tr>${chosen.map(f => {
       const v = f.get(r);
-      const text = f.fmt ? f.fmt(v) : (f.type === 'bool' ? (v ? 'yes' : 'no') : String(v == null ? '' : v));
+      const text = f.say ? f.say(r) : f.fmt ? f.fmt(v) : (f.type === 'bool' ? (v ? 'yes' : 'no') : String(v == null ? '' : v));
       return `<td class="${f.type === 'number' ? 'num' : ''}">${esc(text) || '<span class="muted">—</span>'}</td>`;
     }).join('')}</tr>`).join('');
 
@@ -439,13 +469,23 @@ window.RWG = window.RWG || {};
   function currentSpec(name) {
     return { name: name, src: st.src, filters: JSON.parse(JSON.stringify(st.filters)), cols: cols().slice() };
   }
+  /* A report saved before January 2027 names stages that have since been
+     renamed. It is read into the new words on the way in, and the Hit List
+     column it may have filtered on is the star now. */
+  const OLD_WORDS = { stage: { 'Uncovered': 'Identified', 'Presentation Ran': 'Presented, Deciding', 'Close / Won': 'Funded' },
+    state: { 'Closed': 'Funded' } };
+  function readFilter(f) {
+    if (f.field === 'stage' && f.value === 'Hit List') return { field: 'hit', op: f.op === 'isnt' ? 'no' : 'yes', value: '' };
+    const to = OLD_WORDS[f.field] && OLD_WORDS[f.field][f.value];
+    return to ? Object.assign({}, f, { value: to }) : f;
+  }
   function applySpec(spec) {
     st.src = spec.src || 'cases';
-    st.filters = JSON.parse(JSON.stringify(spec.filters || []));
+    st.filters = JSON.parse(JSON.stringify(spec.filters || [])).map(readFilter);
     st.cols = (spec.cols || []).slice();
     st.loadedName = spec.name || '';
     st.ran = true;
-    st.sortCol = null;
+    st.sortCol = spec.sortCol || null; st.sortDir = 1;
   }
 
   RWG.modules.register({
@@ -526,7 +566,7 @@ window.RWG = window.RWG || {};
         else if (i >= 0) st.cols.splice(i, 1);
         RWG.app.renderMain();
       } else if (t.id === 'rp-saved') {
-        const spec = (st.saved || [])[Number(t.value)];
+        const spec = t.value === '' ? null : allSaved()[Number(t.value)];
         if (spec) { applySpec(spec); RWG.app.renderMain(); }
       }
     },
@@ -569,6 +609,7 @@ window.RWG = window.RWG || {};
         // be able to add up a column it receives.
         const data = rows.map(r => chosen.map(f => {
           const v = f.get(r);
+          if (f.say) return f.say(r);
           if (f.type === 'number') return Number(v) || 0;
           if (f.type === 'bool') return v ? 'yes' : 'no';
           // Semicolons, not the array's own commas: one cell that a

@@ -377,7 +377,7 @@ window.RWG = window.RWG || {};
       { key: 'source', label: 'Source', val: c => sc.sourceLabel(c.source), str: true, hidden: true },
       { key: 'openedWeek', label: 'Opened', str: true, val: c => c.openedWeek || '', hidden: true },
       { key: 'submittedWeek', label: 'Submitted', str: true, val: c => sc.deriveWeeks(c).submittedWeek || '', hidden: true },
-      { key: 'closedWeek', label: 'Closed', str: true, val: c => sc.deriveWeeks(c).closedWeek || '', hidden: true },
+      { key: 'closedWeek', label: 'Funded', str: true, val: c => sc.deriveWeeks(c).closedWeek || '', hidden: true },
       /* The badge, as something you can filter by. Hidden, because the
          badge already says it on the row and the table has no width to
          spare — but a hidden column still filters, which is what turns
@@ -413,8 +413,9 @@ window.RWG = window.RWG || {};
      that died there would read as still alive. */
   function stageText(c) {
     if (c.state === 'Lost') return 'Lost';
-    if (c.closedAt) return 'Closed ✓';
+    if (c.closedAt) return 'Funded ✓';
     if (c.pendingClose) return 'Pending partner';
+    if (RWG.flow && RWG.flow.teamReason(c)) return 'Team Review';
     const P = RWG.pipelines;
     return (P && P.stageLabel(c.product, P.stageForCase(c))) || c.state || '';
   }
@@ -713,11 +714,11 @@ window.RWG = window.RWG || {};
            data-action="cs-review" data-id="${esc(c.recordId)}"
            title="Open the close review — final money, closed week, and each person's share of the credit">Credit split ✎</button>` : '';
     const stageChip = closed ? (nextDone
-        ? `<span class="chip tier-high">Closed ✓ — counted; delivery receipt outstanding</span>${clockTxt}
+        ? `<span class="chip tier-high">Funded ✓ and counted. Delivery receipt outstanding</span>${clockTxt}
            <button class="btn btn-gold btn-sm" style="margin-left:8px" data-action="cs-signed"
              data-id="${esc(c.recordId)}" data-stage="${esc(nextDone.id)}"
              title="The client signed the delivery receipt — nothing else owed">Receipt signed ✓</button>${reviewBtn}`
-        : '<span class="chip tier-high">Closed ✓ — confirmed by a partner</span>' + reviewBtn)
+        : '<span class="chip tier-high">Funded ✓ Confirmed by a partner</span>' + reviewBtn)
       : pending ? '<span class="chip tier-medium">Awaiting partner confirm</span>' + reviewBtn
       : lost ? `<span class="chip tier-low">Lost${c.lostReason ? ' · ' + esc(String(c.lostReason).split(' — ')[0]) : ''}</span>
            <div class="hint" style="margin-top:6px">${esc(lostLine(c))}</div>`
@@ -745,9 +746,13 @@ window.RWG = window.RWG || {};
        stage.bucket !== 'Closed', which those three are and nothing else is.
        That is also what stops a lost case being marked lost twice: no
        button, and lostModal refuses the id anyway. */
+    /* Since January 2027 this is "Not going ahead" and it does not write a
+       loss. A client's opportunity goes back to Identified with a date;
+       anybody else's goes to Team Review, and a partner marks it lost from
+       there once the team has talked about it. */
     const lostBtn = c && !stageLocked
-      ? `<button class="btn btn-quiet cs-lost-btn" data-action="pl-lost" data-id="${esc(c.recordId)}"
-          title="Not going ahead? Asks for a reason, then files it under lost — it stays browsable in All cases. This window closes with it, so anything unsaved here is not carried over.">✕ Mark lost…</button>`
+      ? `<button class="btn btn-quiet cs-lost-btn" data-action="of-no" data-id="${esc(c.recordId)}"
+          title="A client’s goes back to Identified. Anybody else’s goes to Team Review. This window closes with it, so save any edits here first.">✕ Not going ahead…</button>`
       : '';
 
     /* Carlos, 22 Aug '26: "please yes, create a Reopen option for
@@ -776,7 +781,7 @@ window.RWG = window.RWG || {};
         <div class="cs-modal-grid">
           <div><label>Opened week</label><select id="cm-ow">${weekOpts(w.openedWeek)}</select></div>
           <div><label>Submitted week</label><select id="cm-sw">${weekOpts(w.submittedWeek)}</select></div>
-          <div><label>Closed week</label><select id="cm-cw">${weekOpts(w.closedWeek)}</select></div>
+          <div><label>Funded week</label><select id="cm-cw">${weekOpts(w.closedWeek)}</select></div>
         </div>
       </div>` : '';
 
@@ -827,6 +832,7 @@ window.RWG = window.RWG || {};
               ${stageLocked ? stageChip : `<select id="op2-stage" ${dis}>${stageOptions(product)}</select>
               <div class="hint" id="op2-stage-hint"></div>`}</div>
           </div>
+          ${c && RWG.flowUI ? RWG.flowUI.windowBlock(c) : ''}
 
           <div class="op2-money">
             <div class="field-group"><label class="lbl">Benefit amount</label>
@@ -884,8 +890,8 @@ window.RWG = window.RWG || {};
       if (stSel && sh) {
         const bucket = P.bucketOf(p, stSel.value);
         sh.innerHTML = bucket === 'Submitted'
-          ? '<b style="color:var(--gold)">Starting here counts it as written — permanently, on this week.</b>'
-          : '● marks the stages that count as written.';
+          ? '<b style="color:var(--gold-ink)">They said yes. This counts as submitted, this week, for good.</b>'
+          : '● marks the stages that count as submitted.';
       }
     }
     const prodSel = byId('op2-prod');
@@ -940,6 +946,8 @@ window.RWG = window.RWG || {};
     const g = (i) => { const x = document.getElementById(i); return x ? x.value : ''; };
     const title = g('op2-title').trim();
     if (!title) { U().toast('Give the opportunity a name'); return; }
+    const waiting = RWG.flowUI ? RWG.flowUI.waitingDraft() : {};
+    if (waiting.error) { U().toast(waiting.error); return; }
     if (!U().pickerSettle('op2-rel')) return;   // a typed-but-unchosen name is not an answer
     // A window opened before the book finished loading renders no picker at
     // all, so its absence must not be read as "nobody" and quietly unlink a
@@ -982,7 +990,7 @@ window.RWG = window.RWG || {};
     const num = (i) => { const v = num$(g(i)); return v === '' ? null : (Number(v) || 0); };
     const hasDetails = !!document.getElementById('op2-details');
 
-    const patch = {
+    const patch = Object.assign({}, waiting, {
       recordId: id || undefined,
       agentUid: ownerUid, agentName: owner.name || '',
       clientName: clientName, product: product, source: g('op2-src'),
@@ -1017,8 +1025,9 @@ window.RWG = window.RWG || {};
         const landing = newPl.stages.find(x => x.bucket === bucket) || newPl.stages[0];
         return landing.id;
       })()
-    };
+    });
     let routedToReview = false;
+    let moveTo = null;   // a stage change asks its own short questions, after this window closes
     D().saveCase(patch).then(row => {
       // stage move (add: from Uncovered to the chosen start; edit: if changed)
       const sel = g('op2-stage');
@@ -1040,7 +1049,7 @@ window.RWG = window.RWG || {};
           if (owner) setTimeout(() => owner.actions['pl-won']({ dataset: { id: row.recordId } }), 0);
           return row;
         }
-        return D().setPipelineStage(row.recordId, sel).then(() => row);
+        moveTo = sel;
       }
       return row;
     }).then(row => {
@@ -1075,7 +1084,8 @@ window.RWG = window.RWG || {};
       U().toast(c ? 'Saved' : 'Opportunity opened — it is on the board', true);
       // Entering Submitted asks about the workflow (and verifies the main
       // agent) instead of starting one by itself — same prompt as the board.
-      if (RWG.wfPrompt) RWG.wfPrompt(row.recordId);
+      if (moveTo) RWG.flowUI.move(row.recordId, moveTo);
+      else if (RWG.wfPrompt) RWG.wfPrompt(row.recordId);
     }).catch(err => U().toast('Could not save: ' + err.message));
   }
 

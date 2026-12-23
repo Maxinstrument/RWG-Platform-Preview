@@ -22,18 +22,24 @@ window.RWG = window.RWG || {};
 
 RWG.pipelines = (function () {
 
-  // The shared front end every opportunity walks first.
+  /* The shared front end every opportunity walks first.
+     Redesigned with Carlos, approved 23 Dec '26, in force from Monday
+     4 Jan '27. Each stage now says where the CLIENT stands and nothing
+     else. What the week is chasing is a star on the card (starWeek), not
+     a column, because a case waiting on a decision belongs on the hit
+     list as much as a new one does.
+
+     The ids did not change where the stage did not: 'uncovered' and
+     'pres-ran' are the same two moments under clearer names, so nothing
+     stored needs rewriting and every historical read still lands. */
   const FRONT = [
-    { id: 'uncovered',  label: 'Uncovered',              bucket: 'Opened' },
-    // The needs we have committed to work. Uncovering a need and deciding
-    // to chase it are two different moments, and the second one is the
-    // week's real to-do list.
-    { id: 'hit-list',   label: 'Hit List',               bucket: 'Opened' },
+    { id: 'uncovered',  label: 'Identified',             bucket: 'Opened' },
+    { id: 'interested', label: 'Interested',             bucket: 'Opened' },
     { id: 'pres-sched', label: 'Presentation Scheduled', bucket: 'Opened' },
-    { id: 'pres-ran',   label: 'Presentation Ran',       bucket: 'Opened' }
+    { id: 'pres-ran',   label: 'Presented, Deciding',    bucket: 'Opened' }
   ];
   const TAIL = [
-    { id: 'won',  label: 'Close / Won', bucket: 'Closed' },
+    { id: 'won',  label: 'Funded', bucket: 'Closed' },
     { id: 'lost', label: 'Lost',        bucket: 'Lost' }
   ];
 
@@ -71,8 +77,11 @@ RWG.pipelines = (function () {
       {
         id: 'planning', name: 'Financial Planning', products: ['plan'],
         stages: FRONT.concat([
-          { id: 'gather-docs',       label: 'Gather Statements & Documents', bucket: 'Opened' },
-          { id: 'engagement-letter', label: 'Engagement Letter',             bucket: 'Opened' },
+          // A yes to planning is a yes: it counts as Submitted from the
+          // moment they agree, while the statements and the letter are
+          // still being gathered — the same rule the other two boards follow.
+          { id: 'gather-docs',       label: 'Gather Statements & Documents', bucket: 'Submitted' },
+          { id: 'engagement-letter', label: 'Engagement Letter',             bucket: 'Submitted' },
           { id: 'waiting-sig-pay',   label: 'Waiting on Signature / Payment', bucket: 'Submitted' },
           { id: 'emoney',            label: 'eMoney Input',                  bucket: 'Submitted' },
           { id: 'sched-1st',         label: 'Schedule 1st Meeting',          bucket: 'Submitted' },
@@ -87,7 +96,7 @@ RWG.pipelines = (function () {
   /* A stage that has been retired still has cases stamped with it. They
      read through to the stage that replaced it — at read time, so nothing
      is written and nothing is orphaned into the wrong column. */
-  const RETIRED = { 'sched-medical': 'medical-uw' };
+  const RETIRED = { 'sched-medical': 'medical-uw', 'hit-list': 'uncovered' };
   const aliasStage = (id) => (id && RETIRED[id]) || id;
 
   /* Schema repair for configs saved before a change. Runs on the defaults
@@ -100,7 +109,15 @@ RWG.pipelines = (function () {
        deliberate rename holds.
      · Schedule Medical Visit is retired — the case manager owns that as a
        workflow task, and it did not earn a column.
-     · Hit List is inserted straight after Uncovered on every track. */
+     · the January 2027 stages: Hit List comes off every track (it is a
+       star on the card now), Interested goes in after Identified, and the
+       two planning paperwork stages count as Submitted. A label is only
+       renamed while it still carries the old default. */
+  const RELABEL = {
+    'uncovered': { 'Uncovered': 'Identified' },
+    'pres-ran':  { 'Presentation Ran': 'Presented, Deciding' },
+    'won':       { 'Close / Won': 'Funded', 'Won': 'Funded' }
+  };
   function repair(c) {
     (c.pipelines || []).forEach(pl => {
       const stages = pl.stages || [];
@@ -109,11 +126,18 @@ RWG.pipelines = (function () {
         st.bucket = 'Closed';
         if (st.label === 'Delivery Requirements Signed') st.label = 'Delivery Requirements';
       });
-      const gone = stages.findIndex(st => st.id === 'sched-medical');
-      if (gone >= 0) stages.splice(gone, 1);
-      if (!stages.some(st => st.id === 'hit-list')) {
+      Object.keys(RETIRED).forEach(id => {
+        const gone = stages.findIndex(st => st.id === id);
+        if (gone >= 0) stages.splice(gone, 1);
+      });
+      stages.forEach(st => {
+        const to = RELABEL[st.id] && RELABEL[st.id][st.label];
+        if (to) st.label = to;
+        if (st.id === 'gather-docs' || st.id === 'engagement-letter') st.bucket = 'Submitted';
+      });
+      if (!stages.some(st => st.id === 'interested')) {
         const u = stages.findIndex(st => st.id === 'uncovered');
-        stages.splice(u >= 0 ? u + 1 : 0, 0, { id: 'hit-list', label: 'Hit List', bucket: 'Opened' });
+        stages.splice(u >= 0 ? u + 1 : 0, 0, { id: 'interested', label: 'Interested', bucket: 'Opened' });
       }
       pl.stages = stages;
     });
@@ -146,11 +170,11 @@ RWG.pipelines = (function () {
 
   const stageOf = (pl, stageId) => (pl && pl.stages.find(s => s.id === stageId)) || null;
   function bucketOf(prodId, stageId) {
-    const s = stageOf(pipelineForProduct(prodId), stageId);
+    const s = stageOf(pipelineForProduct(prodId), aliasStage(stageId));
     return s ? s.bucket : null;
   }
   const stageLabel = (prodId, stageId) => {
-    const s = stageOf(pipelineForProduct(prodId), stageId);
+    const s = stageOf(pipelineForProduct(prodId), aliasStage(stageId));
     return s ? s.label : '';
   };
 

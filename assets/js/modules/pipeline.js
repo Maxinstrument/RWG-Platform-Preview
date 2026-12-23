@@ -11,8 +11,11 @@
        that IS "new business written" on the scorecard
      · backward: allowed, but no stamp is ever cleared
      · into Won: blocked — closing goes through the close review
-     · Lost: not a column; the ✕ Lost button on a card asks for a
-       reason, and so does the one in the opportunity window
+     · not going ahead: ✕ No on a card sends a client's opportunity back
+       to Identified and anybody else's to Team Review. Lost is a
+       partner's click in Team Review, after the conversation
+     · every move into a front stage asks for what that stage needs —
+       see opp-flow.js for the rules and oppflow.js for the windows
 
    Reuses the leads board's CSS (.board / .board-col) but its own
    drag wiring, scoped to .pl-card + data-plstage so the kernel's
@@ -38,8 +41,13 @@ window.RWG = window.RWG || {};
      enough to simply say, so they are said. ui.js keeps its rounding for
      the screens whose numbers need it. */
   const colMoney = (n) => U().money(n);
+  const canMoveOf = (stage) => stage.bucket !== 'Closed';
 
-  const st = { pl: 'insurance', agent: '' };
+  const F  = () => RWG.flow;
+  const FU = () => RWG.flowUI;
+
+  // mode: the board, or one of the three lists that cut across every track.
+  const st = { pl: 'insurance', agent: '', mode: 'board' };
 
   const BUCKET_DOT = { Opened: '#5C6B7E', Submitted: '#C2A14D', Closed: '#2E7D5B' };
   const dayMs = 86400000;
@@ -68,8 +76,9 @@ window.RWG = window.RWG || {};
   const onCase = (c) => SC().involves(c, st.agent);
 
   function casesFor(plId) {
+    // A card in Team Review is off the board until the team decides.
     return SD().cases().filter(c => P().pipelineForProduct(c.product).id === plId
-      && c.state !== 'Lost' && onCase(c));
+      && c.state !== 'Lost' && onCase(c) && !F().teamReason(c));
   }
   function lostCount(plId) {
     return SD().cases().filter(c => P().pipelineForProduct(c.product).id === plId
@@ -103,14 +112,17 @@ window.RWG = window.RWG || {};
     return 'Owner: ' + (c.agentName || '—') + (co.length ? ' · with ' + co.join(', ') : '');
   }
 
-  function card(c, stage, isAdmin) {
+  function card(c, stage, isAdmin, idx) {
     const sc = SC();
     const money = sc.usesAum(c.product) ? c.aum : c.amount;
     const closed = !!c.closedAt;
     const days = ageDays(c);
     const stale = !closed && days >= 14;
+    // Where the stage has a clock, the clock is the number worth showing.
+    const limit = canMoveOf(stage) ? FU().limitChip(c) : '';
+    const facts = canMoveOf(stage) ? FU().facts(c) : '';
     const first = (c.agentName || '').split(' ')[0];
-    const canMove = stage.bucket !== 'Closed';
+    const canMove = canMoveOf(stage);
     const prev = canMove ? P().neighborStage(c, -1) : null;
     const next = canMove ? P().neighborStage(c, +1) : null;
     // A confirmed close still walks the closed stages: Delivery Requirements
@@ -139,43 +151,49 @@ window.RWG = window.RWG || {};
           <div style="font-weight:700;font-size:13.5px;color:var(--navy)">${esc(c.title || c.clientName || '(no name)')}</div>
           <div class="cell-sub">${c.title ? esc(c.clientName || '') + ' · ' : ''}${esc(sc.productName(c.product))}${c.source ? ' · ' + esc(sc.sourceLabel(c.source)) : ''}</div>
         </div>
-        ${c.householdId ? `<button class="btn btn-quiet btn-sm" data-action="hh-goto" data-id="${esc(c.householdId)}" title="Open the household" style="padding:2px 7px">${U().icon('household','ic-sm')}</button>` : ''}
+        <span class="flex" style="gap:2px;flex:none">${canMove ? FU().starBtn(c) : ''}
+        ${c.householdId ? `<button class="btn btn-quiet btn-sm" data-action="hh-goto" data-id="${esc(c.householdId)}" title="Open the household" style="padding:2px 7px">${U().icon('household','ic-sm')}</button>` : ''}</span>
       </div>
       <div class="serif" style="font-size:16px;color:var(--navy);margin-top:6px" data-action="cs-open" data-id="${esc(c.recordId)}">${U().money(money)}</div>
+      ${canMove ? FU().stepLine(c, idx) : ''}
+      ${limit || facts ? `<div class="of-chips">${limit}${facts}</div>` : ''}
       <div class="flex pl-card-foot" style="align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)">
         <span class="pill-soft" style="font-size:11px" title="${esc(withWhom(c))}">${esc(first || '—')}${withCount(c) ? ' +' + withCount(c) : ''}</span>
         ${closed ? (stage.bucket === 'Closed' && stage.id !== 'won'
               ? (isAdmin
-                  ? `<button class="chip tier-high" style="font-size:10.5px;cursor:pointer" data-action="pl-review" data-id="${esc(c.recordId)}" title="Closed and counted — click to review the final money and credit split">Closed ✓</button>`
-                  : '<span class="chip tier-high" style="font-size:10.5px" title="Closed and counted — the delivery receipt is still out">Closed ✓</span>') + clockChip(c)
+                  ? `<button class="chip tier-high" style="font-size:10.5px;cursor:pointer" data-action="pl-review" data-id="${esc(c.recordId)}" title="Funded and counted. Click to review the final money and credit split">Funded ✓</button>`
+                  : '<span class="chip tier-high" style="font-size:10.5px" title="Funded and counted. The delivery receipt is still out">Funded ✓</span>') + clockChip(c)
               : (isAdmin
                   ? `<button class="chip tier-high" style="font-size:10.5px;cursor:pointer" data-action="pl-review" data-id="${esc(c.recordId)}" title="Confirmed — click to review the final money and credit split">Confirmed ✓</button>`
                   : '<span class="chip tier-high" style="font-size:10.5px">Confirmed ✓</span>'))
           : (stage.bucket === 'Closed'
               ? (isAdmin
-                  ? `<button class="chip tier-medium" style="font-size:10.5px;cursor:pointer" data-action="pl-review" data-id="${esc(c.recordId)}" title="Verify the money and confirm the close">Pending — Review ✓</button>`
+                  ? `<button class="chip tier-medium" style="font-size:10.5px;cursor:pointer" data-action="pl-review" data-id="${esc(c.recordId)}" title="Verify the money and confirm it is funded">Pending — Review ✓</button>`
                   : '<span class="chip tier-medium" style="font-size:10.5px" title="A partner verifies before it counts">Pending partner</span>')
               : '')}
+        ${FU().fundingBtn(c)}
         <span class="topbar-spacer"></span>
         ${canMove ? `
           ${prev ? `<button class="btn btn-quiet btn-sm" style="padding:2px 8px" title="Back to ${esc(prev.label)}" data-action="pl-move" data-id="${esc(c.recordId)}" data-stage="${esc(prev.id)}">‹</button>` : ''}
           ${next ? `<button class="btn btn-quiet btn-sm" style="padding:2px 8px" title="Advance to ${esc(next.label)}" data-action="pl-move" data-id="${esc(c.recordId)}" data-stage="${esc(next.id)}">›</button>` : ''}
           ${lastStop ? (firstClosedIsDelivery(c)
             ? `<button class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px" title="Initial premium collected — move to Delivery Requirements. A partner verifies before it counts." data-action="pl-won" data-id="${esc(c.recordId)}">Delivery ›</button>`
-            : `<button class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px" title="Push to Won — a partner verifies before it counts" data-action="pl-won" data-id="${esc(c.recordId)}">Won ✓</button>`) : ''}
-          <button class="btn btn-quiet btn-sm pl-lost-x" style="padding:2px 8px;font-size:11px" aria-label="Mark lost"
-            title="Not going ahead? Asks for a reason, then files it under lost — it stays browsable in All cases"
-            data-action="pl-lost" data-id="${esc(c.recordId)}">✕ Lost</button>`
+            : `<button class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px" title="The money moved. A partner verifies before it counts" data-action="pl-won" data-id="${esc(c.recordId)}">Funded ✓</button>`) : ''}
+          <button class="btn btn-quiet btn-sm pl-lost-x" style="padding:2px 8px;font-size:11px" aria-label="Not going ahead"
+            title="Not going ahead? A client’s goes back to Identified. Anybody else’s goes to Team Review"
+            data-action="of-no" data-id="${esc(c.recordId)}">✕ No</button>`
         : closed && nextDone ? `
           <button class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px" title="Delivery receipt signed — nothing else owed on this one" data-action="pl-move" data-id="${esc(c.recordId)}" data-stage="${esc(nextDone.id)}">Signed ✓</button>`
         : closed && prevDone ? `
           <button class="btn btn-quiet btn-sm" style="padding:2px 8px" title="Back to ${esc(prevDone.label)} — the receipt is still outstanding" data-action="pl-move" data-id="${esc(c.recordId)}" data-stage="${esc(prevDone.id)}">‹</button>` : ''}
-        <span class="cell-sub" style="font-size:11px;${stale ? 'color:var(--bad);font-weight:700' : ''}">${days}d</span>
+        ${limit ? '' : `<span class="cell-sub" style="font-size:11px;${stale ? 'color:var(--bad);font-weight:700' : ''}" title="Days since anything on it changed">${days}d</span>`}
       </div>
     </div>`;
   }
 
   function boardHtml(isAdmin) {
+    if (st.mode !== 'board') return barHtml(isAdmin) + modeHtml(isAdmin);
+    const idx = F().stepIndex();
     const pl = P().pipeline(st.pl) || P().pipelines()[0];
     const rows = casesFor(pl.id);
     const byStage = {};
@@ -192,22 +210,41 @@ window.RWG = window.RWG || {};
          before: there the amount typed IS the money earned. Rounded to whole
          dollars once, so a total of $0.40 shows nothing rather than "$0". */
       const sum = items.reduce((n, c) => n + (Number(SC().caseRevenue(c)) || 0), 0);
-      const cash = Math.round(sum);
+      const counted = stage.id !== 'uncovered';   // pipeline dollars start at Interested
+      const cash = counted ? Math.round(sum) : 0;
       const isWon = stage.bucket === 'Closed';
       return `<div class="board-col" data-plstage="${esc(stage.id)}" ${isWon ? 'data-plwon="1"' : ''}>
         <div class="board-col-head">
           <span class="bar" style="background:${BUCKET_DOT[stage.bucket]}"></span>
           <span class="ttl">${esc(stage.label)}</span>
-          <span class="cnt" title="Cases in this column · the compensation they earn, not the money placed">${items.length}${cash ? ' · ' + colMoney(cash) : ''}</span>
+          <span class="cnt" title="${counted ? 'Cases in this column · the compensation they earn, not the money placed' : 'Not counted in pipeline dollars until the client is interested'}">${items.length}${cash ? ' · ' + colMoney(cash) : ''}</span>
         </div>
         <div class="board-col-body">
-          ${items.map(c => card(c, stage, isAdmin)).join('') || `<p class="muted center drop-hint" style="font-size:12.5px;padding:14px 0">${isWon ? 'Closes land here' : 'Drop here'}</p>`}
+          ${items.map(c => card(c, stage, isAdmin, idx)).join('') || `<p class="muted center drop-hint" style="font-size:12.5px;padding:14px 0">${isWon ? 'Funded business lands here' : 'Drop here'}</p>`}
         </div>
       </div>`;
     }).join('');
+    return barHtml(isAdmin) + `
+      <div class="board">${cols}</div>`;
+  }
 
+  /* The three lists cut across the tracks on purpose: a Monday meeting asks
+     "what are we chasing" and "what do we decide", not "on which board". */
+  const MODES = {
+    hit:  { rows: () => F().hitList(),    html: (r) => FU().hitHtml(r) },
+    team: { rows: () => F().teamReview(), html: (r, a) => FU().teamHtml(r, a) },
+    sort: { rows: () => F().toSort(),     html: (r) => FU().sortHtml(r) }
+  };
+  const modeRows = (m) => MODES[m].rows().filter(onCase);
+  const modeHtml = (isAdmin) => MODES[st.mode].html(modeRows(st.mode), isAdmin);
+
+  function barHtml(isAdmin) {
+    const pl = P().pipeline(st.pl) || P().pipelines()[0];
+    const n = { hit: modeRows('hit').length, team: modeRows('team').length, sort: modeRows('sort').length };
+    const modeBtn = (m, label, tip, hot) => `<button class="btn btn-sm ${st.mode === m ? 'btn-navy' : 'btn-ghost'}${hot && st.mode !== m ? ' of-hot' : ''}"
+        data-action="pl-mode" data-mode="${m}" title="${tip}">${label} · ${n[m]}</button>`;
     const tabs = P().pipelines().map(p =>
-      `<button class="btn btn-sm ${p.id === st.pl ? 'btn-navy' : 'btn-ghost'}" data-action="pl-track" data-pl="${esc(p.id)}">${esc(p.name)}</button>`).join('');
+      `<button class="btn btn-sm ${p.id === st.pl && st.mode === 'board' ? 'btn-navy' : 'btn-ghost'}" data-action="pl-track" data-pl="${esc(p.id)}">${esc(p.name)}</button>`).join('');
     /* Built from everyone on every case, not from the owners — somebody
        who has never owned a file but is on a dozen used to have no entry
        in the list at all, which is a filter refusing to admit they work
@@ -223,6 +260,9 @@ window.RWG = window.RWG || {};
       <div class="filterbar pl-bar" style="flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px">
         ${tabs}
         <span class="pl-divider"></span>
+        ${modeBtn('hit', '★ Hit List', 'What each advisor is going after this week')}
+        ${modeBtn('team', 'Team Review', 'Past their time limit, or a no from somebody who isn’t a client yet', n.team)}
+        ${n.sort || st.mode === 'sort' ? modeBtn('sort', 'To sort', 'Older cards that need a place in the new stages', n.sort) : ''}
         <button class="btn btn-sm btn-ghost" data-action="nav" data-view="cases"
           title="Every case on every track, as a table — including lost ones">☰ All cases</button>
         <span class="topbar-spacer"></span>
@@ -231,8 +271,7 @@ window.RWG = window.RWG || {};
         <select id="pl-agent" class="fbar-select" style="width:auto"
           title="Every opportunity this person is on — the ones they own and the ones they are working alongside someone else"><option value="">All agents</option>${agentOpts}</select>
         <button class="btn btn-gold btn-sm" data-action="cs-new">＋ New opportunity</button>
-      </div>
-      <div class="board">${cols}</div>`;
+      </div>`;
   }
 
   // ── lost modal ────────────────────────────────────────────
@@ -267,9 +306,11 @@ window.RWG = window.RWG || {};
        closedAt standing — counted on somebody's week, paid on somebody's
        statement — while the board dropped the card and the funnel counted a
        leak. If a close was wrong, the close review is where it gets undone. */
-    if (c.closedAt) { U().toast('This one is closed and counted — a wrong close is fixed in the close review'); return; }
+    if (c.closedAt) { U().toast('This one is funded and counted. A mistake there is fixed in the close review'); return; }
     const mt = lostMount(); if (!mt) return;
-    const opts = P().lostReasons().map(r => `<option>${esc(r)}</option>`).join('');
+    // What the client already said, carried in rather than asked for twice.
+    const said = String(c.saidNoReason || '').split(' — ');
+    const opts = P().lostReasons().map(r => `<option ${r === said[0] ? 'selected' : ''}>${esc(r)}</option>`).join('');
     mt.innerHTML = `
       <div class="scrim" data-action="close-modal"></div>
       <div class="modal-card">
@@ -278,7 +319,7 @@ window.RWG = window.RWG || {};
             Lost reasons are the only honest record of why business does not close. It leaves the board and stays browsable in All cases.</p></div>
         <div class="modal-body">
           <div class="field-group"><label class="lbl">Reason</label><select id="pl-lost-reason">${opts}</select></div>
-          <div class="field-group"><label class="lbl">Note (optional)</label><input id="pl-lost-note" placeholder="e.g. going with employer coverage"></div>
+          <div class="field-group"><label class="lbl">Note (optional)</label><input id="pl-lost-note" value="${esc(said.slice(1).join(' — '))}" placeholder="e.g. going with employer coverage"></div>
         </div>
         <div class="modal-foot">
           <button class="btn btn-ghost" data-action="close-modal">Cancel</button>
@@ -386,9 +427,7 @@ window.RWG = window.RWG || {};
       else toWon(id);
       return;
     }
-    SD().setPipelineStage(id, col.dataset.plstage)
-      .then(() => { RWG.app.renderMain(); fireWorkflows(id); })
-      .catch(err => U().toast('Could not move: ' + err.message));
+    FU().move(id, col.dataset.plstage);
   });
 
   // Say who has the work. Most workflow steps land on the case manager,
@@ -480,8 +519,8 @@ window.RWG = window.RWG || {};
     document.getElementById('modal-mount').innerHTML = `
       <div class="scrim" data-action="close-modal"></div>
       <div class="modal-card">
-        <div class="modal-head"><h2>Not ready to close</h2>
-          <p>Required workflow steps are still open on this case. Finish them — they are on Tasks — then push to Won.</p></div>
+        <div class="modal-head"><h2>Not ready to fund</h2>
+          <p>Required steps are still open on this one. Finish them on Tasks, then mark it Funded.</p></div>
         <div class="modal-body">
           ${blocks.map(t => `<div class="flex" style="gap:10px;padding:9px 2px;border-bottom:1px solid rgba(14,36,64,.06);align-items:flex-start">
             <span style="flex:none">⛔</span>
@@ -510,7 +549,7 @@ window.RWG = window.RWG || {};
     if (!target) return;
     SD().setPipelineStage(id, target.id)
       .then(() => { RWG.app.renderMain();
-        U().toast('Moved to ' + target.label + ' — already closed and counted; nothing re-opens', true); })
+        U().toast('Moved to ' + target.label + ' — already funded and counted; nothing re-opens', true); })
       .catch(err => U().toast('Could not move: ' + err.message));
   }
   function toWon(id) {
@@ -570,12 +609,9 @@ window.RWG = window.RWG || {};
     },
 
     actions: {
-      'pl-track': (el) => { st.pl = el.dataset.pl; RWG.app.renderMain(); },
-      'pl-move': (el) => {
-        SD().setPipelineStage(el.dataset.id, el.dataset.stage)
-          .then(() => { RWG.app.renderMain(); fireWorkflows(el.dataset.id); })
-          .catch(err => U().toast('Could not move: ' + err.message));
-      },
+      'pl-track': (el) => { st.pl = el.dataset.pl; st.mode = 'board'; RWG.app.renderMain(); },
+      'pl-mode': (el) => { st.mode = st.mode === el.dataset.mode ? 'board' : el.dataset.mode; RWG.app.renderMain(); },
+      'pl-move': (el) => FU().move(el.dataset.id, el.dataset.stage),
       'pl-won': (el) => toWon(el.dataset.id),
       'pl-wf-start': (el) => {
         const c = SD().caseById(el.dataset.id); if (!c || !RWG.wf) return;

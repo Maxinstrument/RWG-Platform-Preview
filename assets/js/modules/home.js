@@ -210,9 +210,9 @@ window.RWG = window.RWG || {};
   let lastDrill = null;   // kept so Export writes what you are looking at
 
   function drillRow(c) {
-    const stage = c.closedAt ? 'Closed ✓'
+    const stage = c.closedAt ? 'Funded ✓'
       : c.state === 'Lost' ? ('Lost' + (c.lostReason ? ' · ' + String(c.lostReason).split(' — ')[0] : ''))
-      : P().stageLabel(c.product, P().stageForCase(c));
+      : (RWG.flow.teamReason(c) ? 'Team Review, from ' : '') + P().stageLabel(c.product, P().stageForCase(c));
     return `<div class="list-row mid" style="cursor:pointer" data-action="cs-open" data-id="${esc(c.recordId)}">
       <span class="grow" style="min-width:0">
         <span style="font-size:var(--fs-dense);color:var(--navy);font-weight:600">${esc(c.title || c.clientName || '(unnamed)')}</span>
@@ -283,14 +283,14 @@ window.RWG = window.RWG || {};
      and the answer is at the top. */
   const PACE = {
     fyc: { pick: (c) => SC().deriveCase(c).fyc > 0,
-           title: 'FYC closed this week',
-           note: 'First-year commission on life and disability closes confirmed this week. Annuities, investments, LTC and plans earn no FYC and are not counted here.' },
+           title: 'FYC funded this week',
+           note: 'First-year commission on life and disability funded and confirmed this week. Annuities, investments, LTC and plans earn no FYC and are not counted here.' },
     ann: { pick: (c) => c.product === 'annuity',
-           title: 'Annuity deposits closed this week',
-           note: 'What the client actually deposited on annuities closed this week — not what the firm earns on them.' },
+           title: 'Annuity deposits funded this week',
+           note: 'What the client actually deposited on annuities funded this week, not what the firm earns on them.' },
     aum: { pick: (c) => SC().usesAum(c.product),
-           title: 'AUM closed this week',
-           note: 'Assets brought in on investment closes confirmed this week — not what the firm earns on them.' }
+           title: 'AUM funded this week',
+           note: 'Assets brought in on investments funded and confirmed this week, not what the firm earns on them.' }
   };
   const paceWeek = (ctx) => scoped(SD().cases(), ctx)
     .filter(c => c.closedAt && SC().weekEndingFor(c.closedAt) === SC().currentWeekEnding());
@@ -326,14 +326,14 @@ window.RWG = window.RWG || {};
       <div class="cell-sub" style="margin-top:5px;font-size:10.5px">${note}</div>
     </div>`;
     return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:var(--s4)">
-      ${tile('fyc', 'FYC closed this week', U().money(Math.round(fycSum)),
+      ${tile('fyc', 'FYC funded this week', U().money(Math.round(fycSum)),
         ctx.isAdmin ? pct + '% of the $' + (goal / 1000) + 'k pace · ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left'
           : 'counts toward the team’s ' + U().money(SC().FYC_PER_WEEK_AT_TARGET) + '/week pace',
         ctx.isAdmin ? pct : null, pct >= 100 ? 'var(--good)' : (pct >= 60 ? 'var(--gold)' : 'var(--bad)'))}
-      ${tile('ann', 'Annuity deposits closed this week', U().money(Math.round(annSum)),
-        annRows.length + ' closed · no weekly target set', null, '')}
-      ${tile('aum', 'AUM closed this week', U().money(Math.round(aumSum)),
-        aumRows.length + ' closed · no weekly target set', null, '')}
+      ${tile('ann', 'Annuity deposits funded this week', U().money(Math.round(annSum)),
+        annRows.length + ' funded · no weekly target set', null, '')}
+      ${tile('aum', 'AUM funded this week', U().money(Math.round(aumSum)),
+        aumRows.length + ' funded · no weekly target set', null, '')}
     </div>`;
   }
 
@@ -406,30 +406,35 @@ window.RWG = window.RWG || {};
     // Delivery Requirements is a Closed stage too, but the receipt is still
     // outstanding there — that is live work, and it stays on the board.
     const finalIdx = cols.length && cols[cols.length - 1].bucket === 'Closed' ? cols.length - 1 : -1;
-    const spot = onTrack.filter(c => c.state !== 'Lost').map(c => ({ c, p: funnelSpot(c, cols) }));
+    // A card in Team Review is off the board until the team decides, so it
+    // gets its own row here, the way the board shows it.
+    const team = onTrack.filter(c => !!RWG.flow.teamReason(c));
+    const spot = onTrack.filter(c => c.state !== 'Lost' && team.indexOf(c) < 0).map(c => ({ c, p: funnelSpot(c, cols) }));
     // here[i]: a case rests in exactly one stage, so these add up to the
     //          live pipeline and never double-count.
     const at = cols.map((s, i) => spot
       .filter(r => r.p === i && (i !== finalIdx || inPeriod(r.c.closedAt)))
       .map(r => r.c));
     const here = at.map(list => list.length);
-    const hereMoney = at.map(list => list.reduce((n, c) => n + headlineMoney(c), 0));
+    // Pipeline dollars start at Interested: Identified shows its count, no money.
+    const hereMoney = at.map((list, i) => cols[i].id === 'uncovered' ? 0 : list.reduce((n, c) => n + headlineMoney(c), 0));
     const oldest = at.map(list => list.reduce((n, c) => Math.max(n, stuckDays(c)), 0));
     // Lost is a completion too, not a pile: scoped to what was lost in the
     // period (falling back to its opened week on old rows with no stamp).
     const lost = onTrack.filter(c => c.state === 'Lost'
       && (c.lostAt ? inPeriod(c.lostAt) : (!start || (c.openedWeek || '') >= start)));
-    // at[] + lost is the whole live book, with nothing counted twice.
+    // at[] + team + lost is the whole live book, with nothing counted twice.
     const reach = spot;   // kept for callers that only read .c
 
     // The bottleneck: the fullest stage, ties broken by whoever has been
     // waiting longest. Closed business is not a jam, so Won never wins.
     let jam = -1;
     cols.forEach((s, i) => {
-      if (s.bucket === 'Closed' || !here[i]) return;
+      // Identified is a waiting line by design, so a long one is not a jam.
+      if (s.bucket === 'Closed' || s.id === 'uncovered' || !here[i]) return;
       if (jam < 0 || here[i] > here[jam] || (here[i] === here[jam] && oldest[i] > oldest[jam])) jam = i;
     });
-    return { pl, cols, pool, reach, reached, at, here, hereMoney, oldest, lost, jam, finalIdx };
+    return { pl, cols, pool, reach, reached, at, here, hereMoney, oldest, team, lost, jam, finalIdx };
   }
 
   /* One question, asked the way it gets asked at the Monday meeting:
@@ -443,7 +448,7 @@ window.RWG = window.RWG || {};
   function funnelCard(plId) {
     const m = funnelModel(plId);
     const cols = m.cols;
-    const anyLive = m.here.reduce((n, x) => n + x, 0) + m.lost.length;
+    const anyLive = m.here.reduce((n, x) => n + x, 0) + m.team.length + m.lost.length;
     if (!anyLive && !m.pool.length) return `<div class="card flush fn-card">
       <div class="list-head"><span class="t">${esc(m.pl.name)}</span><span class="s">quiet</span></div>
       <p class="list-empty" style="margin:auto 0">Nothing open on this track, and nothing opened ${esc(PERIOD_LABEL[st.period])}.</p>
@@ -465,7 +470,7 @@ window.RWG = window.RWG || {};
       // Days only when they mean something. "1d oldest" on every row is
       // noise; a stage that has not moved in three weeks is the point.
       const d = m.oldest[i];
-      const showDays = d >= 7 && i < cols.length - 1;
+      const showDays = d >= 7 && i < cols.length - 1 && s.id !== 'uncovered';   // waiting there is the point
       return `<div class="fn-row ${cls}"
           data-action="hm-drill" data-kind="fn-here" data-i="${i}" data-pl="${esc(m.pl.id)}"
           title="See the ${n} sitting in ${esc(s.label)}${d ? ' · oldest ' + d + 'd' : ''}">
@@ -476,6 +481,14 @@ window.RWG = window.RWG || {};
             ${showDays ? `<span class="fn-days${d >= 30 ? ' is-late' : d >= 14 ? ' is-warn' : ''}">${d}d</span>` : ''}
           </span></div>`;
     }).join('');
+
+    const teamMoney = m.team.filter(RWG.flow.countsMoney).reduce((n, c) => n + headlineMoney(c), 0);
+    const teamRow = m.team.length ? `<div class="fn-row is-open is-team"
+        data-action="hm-drill" data-kind="fn-team" data-pl="${esc(m.pl.id)}" title="See the ${m.team.length} waiting for the team to decide">
+        <span class="fn-lab">Team Review</span>
+        <span class="fn-track"><span class="fn-bar" style="width:${Math.min(100, Math.round(100 * m.team.length / base))}%">${m.team.length}</span></span>
+        <span class="fn-side">${teamMoney ? `<span class="fn-money">${fmtMoney(teamMoney)}</span>` : ''}</span>
+      </div>` : '';
 
     // Lost cases are on no stage, so they get their own line or the bars
     // quietly fail to add up to what you opened.
@@ -504,15 +517,15 @@ window.RWG = window.RWG || {};
     const wonPct = m.reached[0] ? Math.round(100 * m.reached[m.reached.length - 1] / m.reached[0]) : 0;
     // 'In play' is outstanding work: everything on the board plus the
     // delivery receipts still owed. Finished business is not in play.
-    const inPlay = m.here.reduce((n, x, i) => i === m.finalIdx ? n : n + x, 0);
+    const inPlay = m.here.reduce((n, x, i) => (i === m.finalIdx || cols[i].id === 'uncovered') ? n : n + x, 0);
     return `<div class="card flush fn-card">
       <div class="list-head"><span class="t">${esc(m.pl.name)}</span>
         <span class="s">${inPlay} in play</span></div>
       ${banner}
-      <div class="fn-body">${rows}${lostRow}</div>
-      <div class="fn-foot" title="Bars show where every case is sitting right now. This line is a cohort: of what was opened ${esc(PERIOD_LABEL[st.period])}, how much has closed.">${
+      <div class="fn-body">${rows}${teamRow}${lostRow}</div>
+      <div class="fn-foot" title="Bars show where every case is sitting right now. This line is a cohort: of what was opened ${esc(PERIOD_LABEL[st.period])}, how much has funded.">${
         m.reached[0]
-          ? `<b>${wonPct}%</b> of ${m.reached[0]} opened ${esc(PERIOD_LABEL[st.period])} closed`
+          ? `<b>${wonPct}%</b> of ${m.reached[0]} opened ${esc(PERIOD_LABEL[st.period])} funded`
           : `nothing opened ${esc(PERIOD_LABEL[st.period])}`}</div>
     </div>`;
   }
@@ -533,6 +546,7 @@ window.RWG = window.RWG || {};
   // 3 · Needs help moving — the Monday list.
   function wStale(ctx) {
     const rows = [];
+    const idx = RWG.flow.stepIndex();
     if (ctx.isAdmin) {
       SD().cases().filter(c => c.pendingClose && !c.closedAt).forEach(c => rows.push({
         c, stuck: 'Awaiting your close', days: Math.max(0, Math.floor((Date.now() - toMs(c.pendingCloseAt || c.updatedAt)) / dayMs)),
@@ -540,21 +554,38 @@ window.RWG = window.RWG || {};
       }));
     }
     scoped(openCases(), ctx).filter(c => !c.pendingClose)
-      .map(c => ({ c, stuck: P().stageLabel(c.product, P().stageForCase(c)), days: ageDays(c), owner: firstName(c.agentName), hot: true }))
-      .filter(x => x.days >= 7)
+      .map(c => {
+        /* Up to Application a card has a clock and a next step, so those say
+           what is stuck. After it, a week without a touch still does. */
+        const F = RWG.flow, label = P().stageLabel(c.product, P().stageForCase(c));
+        const row = (why, days) => ({ c, stuck: why, days: days, owner: firstName(c.agentName), hot: true });
+        if (F.needsSort(c)) return null;                     // the line below counts these
+        const team = F.teamReason(c), l = F.limit(c);
+        if (team) return row('Team Review: ' + team, stuckDays(c));
+        if (l && l.missing) return row(l.why, stuckDays(c));
+        if (l && l.kind === 'leadlost') return row('Lead lost, pick the next one', stuckDays(c));
+        if (l && l.kind !== 'review' && l.kind !== 'behind' && l.left <= (l.kind === 'meeting' ? -1 : 3))   // a meeting this week is good news
+          return row(label + (l.left < 0 ? ', date passed' : ', ' + l.left + 'd left'), stuckDays(c));
+        if (F.wantsStep(c)) return F.nextStep(c, idx) ? null : row(label + ', no next step', stuckDays(c));
+        if (F.isFront(c)) return null;
+        return ageDays(c) >= 7 ? row(label, ageDays(c)) : null;
+      })
+      .filter(Boolean)
       .forEach(x => rows.push(x));
     rows.sort((a, b) => b.days - a.days);
+    const unsorted = scoped(RWG.flow.toSort(), ctx).length;
+    const nag = unsorted ? `<p class="hint" style="padding:0 var(--pad-panel) 12px"><button type="button" class="of-link" data-action="hm-sort">${unsorted} ${unsorted === 1 ? 'card still needs' : 'cards still need'} a place in the new stages</button></p>` : '';
     const top = rows.slice(0, 7);
-    if (!top.length) return card('Needs help moving', '', emptyRow('Nothing stuck — everything open has been touched inside a week.'));
+    if (!top.length) return card('Needs help moving', '', emptyRow('Nothing stuck. Every open card has a next step and time left.') + nag);
     const tbl = `<div class="table-wrap"><table class="data" style="font-size:12.5px">
       <thead><tr><th>Case</th><th>Stuck on</th><th class="num">Days</th><th>Owner</th></tr></thead>
       <tbody>${top.map(x => `<tr class="cs-row" data-action="cs-open" data-id="${esc(x.c.recordId)}">
         <td><span class="cell-name">${esc(x.c.clientName || '(no name)')} · ${esc(SC().productName(x.c.product))}</span></td>
-        <td><span class="cell-sub">${esc(x.stuck)}</span></td>
+        <td style="white-space:normal"><span class="cell-sub">${esc(x.stuck)}</span></td>
         <td class="num" style="${x.days >= 14 ? 'color:var(--bad);font-weight:700' : ''}">${x.days}</td>
         <td><span class="cell-sub">${esc(x.owner)}</span></td>
       </tr>`).join('')}</tbody></table></div>`;
-    return card('Needs help moving', String(top.length), tbl + hint('Sorted oldest first. This is the Monday list.'));
+    return card('Needs help moving', String(top.length), tbl + hint('Sorted oldest first. This is the Monday list.') + nag);
   }
 
   /* "Where cases are sitting" lived here. It was the same count as the
@@ -658,10 +689,10 @@ window.RWG = window.RWG || {};
       // Every case row opens the case — the answer to "what is this?" is
       // the record itself, one click away.
       const go = { goAct: 'cs-open', goId: c.recordId };
-      if (c.closedAt) push(toMs(c.closedAt), c.agentName, `<b>${esc(label)}</b> closed and confirmed`, 'verified by a partner', go);
-      if (c.pendingClose && !c.closedAt) push(toMs(c.pendingCloseAt), c.agentName, `pushed <b>${esc(label)}</b> to Close / Won`, 'waiting on a partner', go);
+      if (c.closedAt) push(toMs(c.closedAt), c.agentName, `<b>${esc(label)}</b> funded and confirmed`, 'verified by a partner', go);
+      if (c.pendingClose && !c.closedAt) push(toMs(c.pendingCloseAt), c.agentName, `pushed <b>${esc(label)}</b> to Funded`, 'waiting on a partner', go);
       if (c.lostAt) push(toMs(c.lostAt), userName(c.lostBy) || c.agentName, `marked <b>${esc(label)}</b> lost`, (c.lostReason || '').split(' — ')[0], go);
-      if (c.submittedAt && !c.closedAt && c.state !== 'Lost') push(toMs(c.submittedAt), c.agentName, `wrote <b>${esc(label)}</b>`, 'new business submitted', go);
+      if (c.submittedAt && !c.closedAt && c.state !== 'Lost') push(toMs(c.submittedAt), c.agentName, `submitted <b>${esc(label)}</b>`, 'they said yes', go);
       // Brought back from lost (22 Aug '26) — rare, and worth saying.
       if (c.reopenedAt) push(toMs(c.reopenedAt), userName(c.reopenedBy) || c.agentName,
         `reopened <b>${esc(label)}</b>`, String(c.reopenedFrom || '').split(' — ')[0], go);
@@ -721,7 +752,7 @@ window.RWG = window.RWG || {};
        a short one — which is why this can simply be a longer list rather
        than a short list with a scrollbar in it. */
     const top = ev.slice(0, 15);
-    if (!top.length) return card('Team activity', 'last 30 days', emptyRow('Quiet so far — moves, closes and completed steps land here as they happen.'));
+    if (!top.length) return card('Team activity', 'last 30 days', emptyRow('Quiet so far — moves, funded business and completed steps land here as they happen.'));
     /* Clickable, because "what is that?" is the question this list
        provokes and it had no answer. Each row carries the record it is
        about; the ✕ on your own posted update stays a nested target and
@@ -945,15 +976,20 @@ window.RWG = window.RWG || {};
   // 8 · Pipeline forecast — what the open book is worth if it lands.
   function wForecast(ctx) {
     const open = scoped(openCases(), ctx);
-    const sub = open.filter(c => c.state === 'Submitted');
-    const opened = open.filter(c => c.state === 'Opened');
+    // By where the card is, not by its stamps: a client who said no after
+    // applying is back at Identified, and that is not money on the way.
+    const at = (c) => P().stageForCase(c);
+    const sub = open.filter(c => c.pendingClose || (at(c) !== 'uncovered' && P().bucketOf(c.product, at(c)) === 'Submitted'));
+    const opened = open.filter(c => sub.indexOf(c) < 0 && at(c) !== 'uncovered');
+    const seen = open.filter(c => sub.indexOf(c) < 0 && at(c) === 'uncovered').length;
     const rev = (list) => list.reduce((n, c) => n + SC().deriveCase(c).revenue, 0);
     const line = (label, list) => `<div class="flex" style="padding:10px var(--pad-panel);border-bottom:1px solid rgba(14,36,64,.06);align-items:baseline;gap:9px">
       <span style="font-size:12.5px;color:var(--ink)">${label}</span><span class="topbar-spacer"></span>
       <span class="cell-sub">${list.length} case${list.length === 1 ? '' : 's'}</span>
       <span class="serif" style="font-size:17px;color:var(--navy)">${U().money(Math.round(rev(list)))}</span></div>`;
     return card('Pipeline forecast', ctx.isAdmin ? 'whole team' : 'your book',
-      line('Written, not yet closed', sub) + line('Opened, not yet written', opened)
+      line('Submitted, not yet funded', sub) + line('Interested to Deciding', opened)
+      + (seen ? `<div class="flex" style="padding:10px var(--pad-panel);border-bottom:1px solid rgba(14,36,64,.06)"><span style="font-size:12.5px;color:var(--muted)">Identified</span><span class="topbar-spacer"></span><span class="cell-sub">${seen} case${seen === 1 ? '' : 's'}, not counted yet</span></div>` : '')
       + hint('Revenue at each case’s own rate if everything lands. Reality lands lower — the funnel says how much.'));
   }
 
@@ -961,12 +997,15 @@ window.RWG = window.RWG || {};
   function wLostReasons(ctx) {
     const cutoff = Date.now() - 90 * dayMs;
     const lost = SD().cases().filter(c => c.state === 'Lost' && toMs(c.lostAt) >= cutoff);
-    if (!lost.length) return card('Lost reasons', 'last 90 days', emptyRow('Nothing lost in 90 days.'));
+    // A client who said no is not a loss, but the reason is the same lesson.
+    const no = SD().cases().filter(c => c.state !== 'Lost' && c.saidNoAt && toMs(c.saidNoAt) >= cutoff);
+    if (!lost.length && !no.length) return card('Why they say no', 'last 90 days', emptyRow('Nobody said no in 90 days.'));
     const by = {};
-    lost.forEach(c => { const r = (c.lostReason || 'Other').split(' — ')[0]; by[r] = (by[r] || 0) + 1; });
+    lost.map(c => c.lostReason).concat(no.map(c => c.saidNoReason))
+      .forEach(x => { const r = String(x || 'Other').split(' — ')[0]; by[r] = (by[r] || 0) + 1; });
     const rows = Object.keys(by).map(r => ({ r, n: by[r] })).sort((a, b) => b.n - a.n).slice(0, 6);
     const max = rows[0].n;
-    return card('Lost reasons', lost.length + ' lost · last 90 days',
+    return card('Why they say no', lost.length + ' lost, ' + no.length + ' no for now · last 90 days',
       `<div style="padding:8px 0 6px">${rows.map(x => `<div class="flex" style="gap:9px;align-items:center;padding:5px var(--pad-panel)">
         <span class="oc-lab">${esc(x.r)}</span>
         <span style="flex:1;height:12px;background:var(--field);border-radius:3px;overflow:hidden"><span style="display:block;height:100%;width:${Math.round(100 * x.n / max)}%;background:var(--bad);opacity:.75;border-radius:3px"></span></span>
@@ -1032,7 +1071,7 @@ window.RWG = window.RWG || {};
     // on itself, and a hairline gap there reads as a rendering fault.
     if (slices.length === 1) {
       return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img"
-        aria-label="${esc(slices[0].name)} is all of the ${U().money(Math.round(total))} closed">
+        aria-label="${esc(slices[0].name)} is all of the ${U().money(Math.round(total))} funded">
         <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${slices[0].color}" stroke-width="${stroke}"/>
       </svg>`;
     }
@@ -1049,7 +1088,7 @@ window.RWG = window.RWG || {};
     }).join('');
     const label = slices.map(s => `${s.name} ${Math.round(100 * s.value / total)}%`).join(', ');
     return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img"
-      aria-label="Closed revenue by product: ${esc(label)}">${arcs}</svg>`;
+      aria-label="Funded revenue by product: ${esc(label)}">${arcs}</svg>`;
   }
 
   function wClosedMix(ctx) {
@@ -1071,8 +1110,8 @@ window.RWG = window.RWG || {};
     const total = slices.reduce((n, s) => n + s.value, 0);
 
     if (!total) {
-      return card('Closed by product', PERIOD_LABEL[st.period],
-        emptyRow('No confirmed closes ' + PERIOD_LABEL[st.period] + ' yet. Slices appear as partners confirm business.'));
+      return card('Funded by product', PERIOD_LABEL[st.period],
+        emptyRow('Nothing funded ' + PERIOD_LABEL[st.period] + ' yet. Slices appear as partners confirm business.'));
     }
 
     const legend = slices.map(s => `<div class="dn-row" style="cursor:pointer"
@@ -1084,7 +1123,7 @@ window.RWG = window.RWG || {};
         <span class="dn-pct num">${Math.round(100 * s.value / total)}%</span>
       </div>`).join('');
 
-    return card('Closed by product', 'revenue · ' + PERIOD_LABEL[st.period], `
+    return card('Funded by product', 'revenue · ' + PERIOD_LABEL[st.period], `
       <div class="dn-wrap">
         <div class="dn-chart">
           ${donutSvg(slices, total)}
@@ -1096,8 +1135,8 @@ window.RWG = window.RWG || {};
         <div class="dn-legend">${legend}</div>
       </div>`
       + hint((ctx.isAdmin
-        ? 'Confirmed closes only — a case pushed to Won but not yet stamped by a partner is not in here.'
-        : 'Your closes. Confirmed ones only.') + ' Click a slice to see the cases behind it.'));
+        ? 'Confirmed by a partner only. Business still waiting on that is not in here.'
+        : 'Your funded business, confirmed only.') + ' Click a slice to see the cases behind it.'));
   }
 
   // 13 · Team leaderboard — per-person revenue, partners only.
@@ -1105,7 +1144,7 @@ window.RWG = window.RWG || {};
     if (!ctx.isAdmin) return '';
     const start = periodStartKey();
     const closed = SD().cases().filter(c => c.closedAt && (!start || SC().weekEndingFor(c.closedAt) >= start));
-    if (!closed.length) return card('Team leaderboard', PERIOD_LABEL[st.period], emptyRow('No confirmed closes ' + PERIOD_LABEL[st.period] + ' yet.'));
+    if (!closed.length) return card('Team leaderboard', PERIOD_LABEL[st.period], emptyRow('Nothing funded ' + PERIOD_LABEL[st.period] + ' yet.'));
     const by = {};
     closed.forEach(c => {
       const k = c.agentName || '—';
@@ -1114,7 +1153,7 @@ window.RWG = window.RWG || {};
     });
     const rows = Object.keys(by).map(k => ({ k, n: by[k].n, rev: by[k].rev })).sort((a, b) => b.rev - a.rev);
     const max = rows[0].rev || 1;
-    return card('Team leaderboard', 'closed revenue · ' + PERIOD_LABEL[st.period],
+    return card('Team leaderboard', 'funded revenue · ' + PERIOD_LABEL[st.period],
       `<div style="padding:8px 0 6px">${rows.map((x, i) => `<div class="flex" style="gap:9px;align-items:center;padding:5px var(--pad-panel)">
         <span class="cell-sub" style="width:14px;flex:none">${i + 1}</span>
         <span style="width:110px;flex:none;font-size:12px;color:var(--ink);font-weight:600">${esc(firstName(x.k))}</span>
@@ -1158,7 +1197,7 @@ window.RWG = window.RWG || {};
         <span class="cell-sub" style="margin-left:7px">of ${U().moneyK(CH.ANNUAL_FYC_GOAL_TOTAL)} FYC</span>
         <div style="height:6px;background:var(--field);margin-top:10px;border-radius:3px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${ahead >= 0 ? 'var(--good)' : 'var(--gold)'};border-radius:3px"></div></div>
         <div class="cell-sub" style="margin-top:6px">${ahead >= 0 ? 'ahead of pace by ' + U().moneyK(Math.round(ahead)) : 'behind pace by ' + U().moneyK(Math.round(-ahead))}</div>
-      </div>` + hint('Confirmed closes since the sprint began, plus what was already booked.'));
+      </div>` + hint('Confirmed funded business since the sprint began, plus what was already booked.'));
   }
 
   /* ══ registry, customize drawer, screen ═══════════════════ */
@@ -1172,14 +1211,14 @@ window.RWG = window.RWG || {};
     { id: 'activity',    title: 'Team activity',        render: wActivity },
     { id: 'mytasks',     title: 'My tasks today',       render: wMyTasks },
     { id: 'forecast',    title: 'Pipeline forecast',    render: wForecast },
-    { id: 'lostreasons', title: 'Lost reasons',         render: wLostReasons },
+    { id: 'lostreasons', title: 'Why they say no',      render: wLostReasons },
     { id: 'renewals',    title: 'Recurring book',       render: wRenewals },
     { id: 'leadsidle',   title: 'Leads not worked',     render: wLeadsIdle },
     { id: 'asqueue',     title: 'AdvisorStream queue',  render: wAsQueue },
     { id: 'leaderboard', title: 'Team leaderboard',     render: wLeaderboard, admin: true },
     { id: 'club',        title: 'Chairman’s Club pace', render: wClub },
     { id: 'service',     title: 'Service desk',         render: wService },
-    { id: 'closedmix',   title: 'Closed by product',    render: wClosedMix }
+    { id: 'closedmix',   title: 'Funded by product',    render: wClosedMix }
   ];
   const widget = (id) => WIDGETS.find(w => w.id === id) || null;
   // Declared after WIDGETS on purpose: layout() only ever runs from render(),
@@ -1396,7 +1435,7 @@ window.RWG = window.RWG || {};
           const ctx = { isAdmin: RWG.app.effectiveRole() === 'admin', eff: RWG.app.effectiveUser() };
           const list = paceList(kind, ctx);
           openDrill(PACE[kind].title,
-            list.length + (list.length === 1 ? ' close' : ' closes') + ' · week ending ' + SC().currentWeekEnding(),
+            list.length + ' funded' + ' · week ending ' + SC().currentWeekEnding(),
             list, PACE[kind].note);
           return;
         }
@@ -1409,12 +1448,17 @@ window.RWG = window.RWG || {};
               && (c.product || 'other') === el.dataset.id && SC().deriveCase(c).revenue > 0)
             .sort((a, b) => SC().deriveCase(b).revenue - SC().deriveCase(a).revenue);
           openDrill(SC().productName(el.dataset.id) || el.dataset.id,
-            'confirmed closes · ' + PERIOD_LABEL[st.period], list,
-            'Confirmed closes only — a case pushed to Won and not yet stamped by a partner is not counted.');
+            'funded · ' + PERIOD_LABEL[st.period], list,
+            'Confirmed by a partner only. Business still waiting on that is not counted.');
           return;
         }
 
         const m = funnelModel(el.dataset.pl);
+        if (kind === 'fn-team') {
+          openDrill(m.pl.name + ' · Team Review', m.team.length + ' to decide', m.team,
+            'Off the board until the team decides: back with a meeting date, Identified, or Lost.');
+          return;
+        }
         if (kind === 'fn-lost') {
           openDrill(m.pl.name + ' · lost', 'lost ' + sinceLabel(), m.lost,
             'These left the board. Each row carries the reason it was marked lost.');
@@ -1428,18 +1472,22 @@ window.RWG = window.RWG || {};
           const list = m.at[i].slice().sort((a, b) => stuckDays(b) - stuckDays(a));
           openDrill(m.pl.name + ' · ' + s.label,
             list.length + (list.length === 1 ? ' opportunity' : ' opportunities')
-              + (i === m.finalIdx ? ' · closed ' + PERIOD_LABEL[st.period] : ''), list,
+              + (i === m.finalIdx ? ' · funded ' + PERIOD_LABEL[st.period] : ''), list,
             i === m.finalIdx
-              ? 'Confirmed closes ' + PERIOD_LABEL[st.period] + ', longest first.'
+              ? 'Funded ' + PERIOD_LABEL[st.period] + ', longest first.'
               : 'Everything parked in this stage right now, whenever it was opened, longest wait first. A case sits in one stage only, so nothing here is counted twice.');
         }
       },
+      'hm-sort': () => {
+        const pm = RWG.modules.get('pipeline'); if (!pm) return;
+        pm.state.mode = 'sort'; RWG.app.nav('pipeline');
+      },
       'hm-drill-export': () => {
         if (!lastDrill || !lastDrill.list.length) { U().toast('Nothing to export'); return; }
-        const head = ['Opportunity', 'Client', 'Product', 'Stage', 'Days in stage', 'Owner', 'Amount', 'Opened week', 'Closed'];
+        const head = ['Opportunity', 'Client', 'Product', 'Stage', 'Days in stage', 'Owner', 'Amount', 'Opened week', 'Funded'];
         const rows = lastDrill.list.map(c => [
           c.title || '', c.clientName || '', SC().productName(c.product) || c.product || '',
-          c.closedAt ? 'Closed' : (c.state === 'Lost' ? 'Lost' : P().stageLabel(c.product, P().stageForCase(c))),
+          c.closedAt ? 'Funded' : (c.state === 'Lost' ? 'Lost' : P().stageLabel(c.product, P().stageForCase(c))),
           c.closedAt || c.state === 'Lost' ? '' : stuckDays(c),
           c.agentName || '', headlineMoney(c), c.openedWeek || '', c.closedAt || ''
         ]);

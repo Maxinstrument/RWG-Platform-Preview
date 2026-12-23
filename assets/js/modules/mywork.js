@@ -167,6 +167,12 @@ window.RWG = window.RWG || {};
         <div class="modal-body">
           <div class="field-group"><label class="lbl">What needs doing</label>
             <input id="tk-title" value="${esc(v('title', ''))}" placeholder="e.g. Chase the APS from Dr. Reyes' office"></div>
+          ${t && t.workflowTemplate === 'annual-review' && t.householdId && RWG.flow ? (() => {
+            // Read live, so the list is right on the day and not the day it was booked.
+            const w = RWG.flow.waitingFor(t.householdId);
+            return `<div class="of-win"><b>${w.length ? 'Waiting for this family' : 'Nothing is waiting for this family'}</b>
+              ${w.length ? w.map(c => `<div class="cell-sub">${esc(c.title || c.clientName || '')} · ${esc(RWG.scorecard.productName(c.product))}${c.saidNoReason ? ' · said no: ' + esc(String(c.saidNoReason).split(' — ')[0]) : ''}</div>`).join('')
+                : '<div class="cell-sub">Use it for referrals and family members, like their kids.</div>'}</div>`; })() : ''}
           <div class="field-row">
             <div class="field-group"><label class="lbl">Assigned to</label>
               <select id="tk-assignee">${assigneeOpts}</select></div>
@@ -315,7 +321,7 @@ window.RWG = window.RWG || {};
           ${t.workflowName ? `<span class="chip tier-gold" style="font-size:10.5px" title="Step ${(t.workflowStep || 0) + 1} of the ${esc(t.workflowName)} workflow">${U().icon('workflow','ic-inline')} ${esc(t.workflowName)}</span>` : ''}
           ${t.kind === 'service' ? `<span class="chip" style="font-size:10.5px;background:rgba(62,92,130,.10);color:#3E5C82;border:1px solid rgba(62,92,130,.35)">${U().icon('service','ic-inline')} ${esc(t.serviceType || 'Service')}</span>` : ''}
           ${t.kind === 'service' && t.waiting && t.status !== 'done' ? '<span class="chip tier-medium" style="font-size:10.5px">⏸ waiting</span>' : ''}
-          ${t.required ? '<span class="chip tier-medium" style="font-size:10.5px" title="A required step — the case cannot be pushed to Won until this is done">required</span>' : ''}
+          ${t.required ? '<span class="chip tier-medium" style="font-size:10.5px" title="A required step — it cannot be marked Funded until this is done">required</span>' : ''}
           ${wait ? `<span class="chip" style="font-size:10.5px;background:rgba(92,107,126,.10);color:var(--muted);border:1px solid rgba(92,107,126,.3)"
             title="Chained: this step opens when “${esc(wait.title)}” is checked off">⛓ after: ${esc(wait.title.length > 34 ? wait.title.slice(0, 33) + '…' : wait.title)}</span>` : ''}
           ${t.repeat && t.repeat !== 'none' ? '<span class="cell-sub" style="font-size:11px" title="Repeats">↻</span>' : ''}

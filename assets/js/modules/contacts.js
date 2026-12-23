@@ -342,7 +342,7 @@ window.RWG = window.RWG || {};
       if (first) out.push({ at: Date.parse((first.openedWeek || '') + 'T12:00:00') || 0,
         t: 'First opportunity opened', s: first.title || RWG.scorecard.productName(first.product), who: first.agentName || '' });
       mine.filter(x => x.closedAt).forEach(x => out.push({ at: Date.parse(x.closedAt) || 0,
-        t: 'Closed and confirmed', s: x.title || RWG.scorecard.productName(x.product), who: x.agentName || '' }));
+        t: 'Funded and confirmed', s: x.title || RWG.scorecard.productName(x.product), who: x.agentName || '' }));
     }
     return out.filter(e => e.at).sort((a, b) => a.at - b.at);
   }
@@ -709,7 +709,7 @@ window.RWG = window.RWG || {};
         style="cursor:pointer" data-action="cs-open" data-id="${esc(x.recordId)}">
         <span class="grow" style="min-width:0">
           <span style="font-size:var(--fs-dense);color:var(--navy);font-weight:600">${esc(x.title || (sc ? sc.productName(x.product) : ''))}</span>
-          <span class="cell-sub" style="display:block">${esc(sc ? sc.productName(x.product) : '')}${x.closedAt ? ' · closed' : (x.state ? ' · ' + esc(x.state) : '')}</span>
+          <span class="cell-sub" style="display:block">${esc(sc ? sc.productName(x.product) : '')}${x.closedAt ? ' · funded' : (x.state ? ' · ' + esc(RWG.pipelines.stageLabel(x.product, RWG.pipelines.stageForCase(x)) || x.state) : '')}</span>
         </span></div>`).join('')
       : '<p class="list-empty">Nothing open for this person.</p>';
 

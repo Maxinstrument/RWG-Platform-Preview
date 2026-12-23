@@ -201,8 +201,8 @@ window.RWG = window.RWG || {};
     { label: '2nd meetings scheduled', actual: vm => vm.totals.ca_sched, goal: vm => vm.goals.closingSched },
     { label: '2nd meetings held', actual: vm => vm.totals.ca_held, goal: vm => vm.goals.closingRun },
     { label: 'New business submitted', actual: vm => vm.r.submitted.length, goal: vm => vm.goals.nbSub, auto: true },
-    { label: 'New business closed', actual: vm => vm.r.closed.length, goal: vm => vm.goals.nbClosed, auto: true },
-    { label: 'Premium closed', actual: vm => vm.r.annualizedClosed, goal: vm => vm.goals.closeAnnualizedPremium, money: true, auto: true },
+    { label: 'New business funded', actual: vm => vm.r.closed.length, goal: vm => vm.goals.nbClosed, auto: true },
+    { label: 'Premium funded', actual: vm => vm.r.annualizedClosed, goal: vm => vm.goals.closeAnnualizedPremium, money: true, auto: true },
     { label: 'Referrals gathered', actual: vm => vm.totals.referrals, goal: vm => vm.goals.referrals }
   ];
   const lineMet = (g, vm) => { const goal = g.goal(vm) || 0, a = g.actual(vm) || 0; return goal > 0 ? a >= goal : a > 0; };
@@ -235,7 +235,7 @@ window.RWG = window.RWG || {};
      screen rather than the ids underneath them. */
   function stageText(c) {
     const P = RWG.pipelines;
-    if (c.closedAt) return 'Closed ✓';
+    if (c.closedAt) return 'Funded ✓';
     if (c.pendingClose) return 'Pending partner';
     return P.stageLabel(c.product, P.stageForCase(c)) || c.state || '';
   }
@@ -505,7 +505,7 @@ window.RWG = window.RWG || {};
             <div class="sc-derived muted">
               Opportunities opened <b>${vm.r.opened.length}</b> &middot;
               New business submitted <b>${vm.r.submitted.length}</b> &middot;
-              New business closed <b>${vm.r.closed.length}</b>
+              New business funded <b>${vm.r.closed.length}</b>
               <span class="sub">(counted from your cases, not typed here)</span>
             </div>
             ${(() => {
@@ -529,7 +529,7 @@ window.RWG = window.RWG || {};
             </table></div>
             <p class="muted" style="font-size:12px;margin:10px 2px 2px">
               Click a heading to sort, or its ▾ to pick which products and stages to show.
-              A row opens the opportunity window. Opened, written and closed count from the write-once
+              A row opens the opportunity window. Opened, submitted and funded count from the write-once
               stamps — the same numbers the Pipeline, the reports and the partner's confirm all read.
             </p>
           </div>
@@ -567,10 +567,10 @@ window.RWG = window.RWG || {};
       </div>
       ${myWeekHtml(vm)}
       <div class="grid sc-nums">
-        <div class="stat"><div class="label">Revenue closed</div><div class="value num">${money(vm.r.revClosed)}</div></div>
-        <div class="stat"><div class="label">FYC closed</div><div class="value num">${money(vm.r.fycClosed)}</div></div>
+        <div class="stat"><div class="label">Revenue funded</div><div class="value num">${money(vm.r.revClosed)}</div></div>
+        <div class="stat"><div class="label">FYC funded</div><div class="value num">${money(vm.r.fycClosed)}</div></div>
         <div class="stat"><div class="label">Submitted (ann. prem)</div><div class="value num">${money(vm.r.annualizedSubmitted)}</div></div>
-        <div class="stat"><div class="label">AUM closed</div><div class="value num">${money(vm.r.aumClosed)}</div></div>
+        <div class="stat"><div class="label">AUM funded</div><div class="value num">${money(vm.r.aumClosed)}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>Activity points</h3></div>

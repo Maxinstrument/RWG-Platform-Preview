@@ -104,7 +104,7 @@ RWG.omni = (function () {
     if (SD() && SD().isStarted()) {
       SD().cases().forEach(c => {
         const s = Math.max(score(c.title, q), score(c.clientName, q));
-        const stage = c.closedAt ? 'Closed ✓' : (c.state || '');
+        const stage = c.closedAt ? 'Funded ✓' : (RWG.pipelines.stageLabel(c.product, RWG.pipelines.stageForCase(c)) || c.state || '');
         push('cases', s, {
           title: c.title || c.clientName || '(unnamed)',
           sub: [SC().productName(c.product), stage, c.agentName].filter(Boolean).join(' · '),

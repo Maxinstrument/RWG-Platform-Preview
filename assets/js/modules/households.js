@@ -770,7 +770,7 @@ window.RWG = window.RWG || {};
         style="cursor:pointer" data-action="cs-open" data-id="${esc(x.recordId)}">
         <span class="grow" style="min-width:0">
           <span style="font-size:var(--fs-dense);color:var(--navy);font-weight:600">${esc(x.title || (sc ? sc.productName(x.product) : ''))}</span>
-          <span class="cell-sub" style="display:block">${esc(sc ? sc.productName(x.product) : '')}${x.closedAt ? ' · closed' : (x.state ? ' · ' + esc(x.state) : '')}</span>
+          <span class="cell-sub" style="display:block">${esc(sc ? sc.productName(x.product) : '')}${x.closedAt ? ' · funded' : (x.state ? ' · ' + esc(RWG.pipelines.stageLabel(x.product, RWG.pipelines.stageForCase(x)) || x.state) : '')}</span>
         </span></div>`).join('')
       : '<p class="list-empty">Nothing open for this family.</p>';
 
@@ -1073,6 +1073,9 @@ window.RWG = window.RWG || {};
     return `<div class="card" style="margin-top:18px">
       <div class="card-head"><h3>Opportunities</h3><span class="sub">${opps.length}${open ? ' · ' + open + ' open' : ''}</span>
         <span class="topbar-spacer"></span>
+        ${RWG.flow ? (() => { const d = RWG.flow.nextReview(h.id), w = RWG.flow.waitingFor(h.id).length;
+          return `<span class="cell-sub">${d ? 'Next client review ' + U().fmtDate(Date.parse(d + 'T12:00:00')) : 'No client review booked'}${w ? ' · ' + w + ' waiting' : ''}</span>
+          <button class="btn btn-ghost btn-sm" data-action="of-review" data-hh="${esc(h.id)}">${d ? 'Change' : 'Book it'}</button>`; })() : ''}
         <button class="btn btn-gold btn-sm" data-action="cs-new" data-hh="${esc(h.id)}">＋ Opportunity</button></div>
       ${opps.length
         ? `<div class="table-wrap"><table class="data">

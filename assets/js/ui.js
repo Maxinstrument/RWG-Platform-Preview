@@ -220,7 +220,7 @@ RWG.ui = (function () {
     if (type === 'case') {
       const SD = pkSD(); const x = SD && SD.caseById(id); if (!x) return none;
       return { type: 'case', id: x.recordId, label: pkCaseLabel(x),
-        sub: [x.clientName, x.closedAt ? 'closed' : ''].filter(Boolean).join(' · '),
+        sub: [x.clientName, x.closedAt ? 'funded' : ''].filter(Boolean).join(' · '),
         contactId: x.contactId || null, householdId: x.householdId || null };
     }
     if (type === 'household') {

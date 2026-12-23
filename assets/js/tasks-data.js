@@ -341,6 +341,10 @@ RWG.tasks = (function () {
     // from the tick, not from launch. The workflow module owns the math.
     if (done && t.workflowId && RWG.wf && RWG.wf.rebaseChains) RWG.wf.rebaseChains(t);
 
+    // Holding a client review books the next one, and ticking off the
+    // Funding Meeting asks what it decided. Both live with the stages.
+    if (done && t.workflowId && RWG.flowDo && RWG.flowDo.stepDone) RWG.flowDo.stepDone(t);
+
     onChange();
     return persist(t).then(() => spawned);
   }

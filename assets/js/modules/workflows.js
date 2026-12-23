@@ -61,7 +61,7 @@ window.RWG = window.RWG || {};
       return `<div class="flex" style="gap:10px;padding:9px 2px;border-bottom:1px solid rgba(14,36,64,.06);align-items:center">
         <span class="cell-sub" style="flex:none;width:18px;text-align:right">${i + 1}</span>
         <span style="min-width:0;flex:1;font-size:13px;color:var(--ink)">${esc(s.title)}
-          ${s.required ? '<span class="chip tier-medium" style="font-size:10px;margin-left:5px" title="Blocks the push to Won until done">required</span>' : ''}</span>
+          ${s.required ? '<span class="chip tier-medium" style="font-size:10px;margin-left:5px" title="It cannot be marked Funded until this is done">required</span>' : ''}</span>
         <select id="wf-as-${i}" style="flex:none;width:130px;font-size:12.5px;padding:4px 6px">${opts || `<option value="">—</option>`}</select>
         <span class="cell-sub" style="flex:none;width:78px;text-align:right">${esc(dueOf(s))}</span>
       </div>`;

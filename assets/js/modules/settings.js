@@ -93,7 +93,12 @@ window.RWG = window.RWG || {};
 
   /* ══ Pipelines tab ═════════════════════════════════════════ */
 
+  /* The time limits, Team Review and the submitted count are written
+     against these six. They can be renamed; removing one, or changing which
+     bucket it reports to, would quietly switch those rules off. */
+  const RULED = { uncovered: 1, interested: 1, 'pres-sched': 1, 'pres-ran': 1, application: 1, 'gather-docs': 1 };
   function stageRow(pl, s, locked) {
+    const ruled = !locked && RULED[s.id];
     const n = locked ? 0 : liveCount(pl.id, s.id);
     return `<div class="flex set-row" data-dl="st:${esc(pl.id)}" data-dk="${esc(s.id)}"
         style="gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid rgba(14,36,64,.06)">
@@ -103,13 +108,14 @@ window.RWG = window.RWG || {};
         style="flex:1;min-width:0;font-size:13px;padding:5px 9px">
       ${locked
         ? `<span class="chip ${s.bucket === 'Closed' ? 'tier-high' : 'tier-low'}" style="font-size:10.5px;flex:none">${esc(s.bucket)} · pinned</span>`
+        : ruled ? `<span class="chip tier-low" style="font-size:10.5px;flex:none" title="The time limits and Team Review are built on this stage. Rename it freely.">${esc(s.bucket)} · part of the rules</span>`
         : `<select data-set="pl" data-pl="${esc(pl.id)}" data-sid="${esc(s.id)}" data-sf="bucket"
             style="flex:none;width:112px;font-size:12px;padding:4px 7px" title="Which report bucket this stage rolls into">
             <option ${s.bucket === 'Opened' ? 'selected' : ''}>Opened</option>
             <option ${s.bucket === 'Submitted' ? 'selected' : ''}>Submitted</option>
           </select>`}
       ${!locked && n ? `<span class="pill-soft" style="font-size:10.5px;flex:none" title="Open cases sitting on this stage right now">${n} live</span>` : ''}
-      ${locked ? '<span style="width:26px;flex:none"></span>'
+      ${locked || ruled ? '<span style="width:26px;flex:none"></span>'
         : `<button class="btn btn-quiet btn-sm" style="padding:2px 8px;flex:none" title="Remove this stage" data-action="set-st-del" data-pl="${esc(pl.id)}" data-id="${esc(s.id)}">✕</button>`}
     </div>`;
   }
@@ -188,7 +194,7 @@ window.RWG = window.RWG || {};
       <input type="number" min="0" value="${esc(s.dueDays == null ? 0 : s.dueDays)}" data-set="wfstep" data-sid="${esc(s.id)}" data-sf="dueDays"
         style="flex:none;width:52px;font-size:12.5px;padding:4px 6px;text-align:right">
       <label class="flex" style="gap:4px;align-items:center;flex:none;font-size:11px;color:var(--muted);cursor:pointer"
-        title="A required step blocks the push to Won until it is done">
+        title="It cannot be marked Funded until a required step is done">
         <input type="checkbox" ${s.required ? 'checked' : ''} data-set="wfstep" data-sid="${esc(s.id)}" data-sf="required"
           style="accent-color:var(--gold)">required</label>
       <button class="btn btn-quiet btn-sm" style="padding:2px 8px;flex:none" data-action="set-wf-step-del" data-id="${esc(s.id)}">✕</button>
@@ -236,7 +242,7 @@ window.RWG = window.RWG || {};
       </div>
       <p class="muted" style="font-size:12px;margin:10px 2px 0">
         Owners are roles, resolved when the workflow launches — reassignable after. Due dates count
-        from the launch day. <b>Required</b> steps hold the push to Won until they are checked off.
+        from the launch day. <b>Required</b> steps have to be checked off before it can be marked Funded.
         A <b>chained</b> step cannot be checked off until the step it waits for is done — and its
         days count from the moment that step is ticked, not from launch.
         Edits here touch future launches only; checklists already running keep their course.

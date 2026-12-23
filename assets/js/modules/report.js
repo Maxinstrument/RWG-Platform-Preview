@@ -113,11 +113,11 @@ window.RWG = window.RWG || {};
      Closed, and why the three columns never double-count each other. */
   function bucketWhy(bucket, week) {
     const base = 'A case counts once in a week, under the furthest milestone it reached that week: '
-      + 'closed beats submitted beats opened. Weeks run to the Friday, ' + week + '.';
+      + 'funded beats submitted beats opened. Weeks run to the Friday, ' + week + '.';
     if (bucket === 'all') return base + ' This list is every case that reached any of the three.';
-    if (bucket === 'Closed') return base + ' These closed in the week — whenever they were opened.';
-    if (bucket === 'Submitted') return base + ' These were submitted in the week and had not closed by the Friday.';
-    if (bucket === 'Opened') return base + ' These were opened in the week and neither submitted nor closed within it.';
+    if (bucket === 'Closed') return base + ' These were funded in the week, whenever they were opened.';
+    if (bucket === 'Submitted') return base + ' These were submitted in the week and not funded by the Friday.';
+    if (bucket === 'Opened') return base + ' These were opened in the week and neither submitted nor funded within it.';
     return base;
   }
 
@@ -211,7 +211,7 @@ window.RWG = window.RWG || {};
     }).join('');
     return `<div class="card"><div class="card-head"><h3>This week at a glance</h3>
         <span class="sub">Click a figure for its cases, or a metric name for what it counts</span></div>
-      <div class="table-wrap"><table class="data"><thead><tr><th>Metric</th><th class="num">Opened</th><th class="num">Submitted</th><th class="num">Closed</th><th class="num">Total</th></tr></thead><tbody>${tr}</tbody></table></div></div>`;
+      <div class="table-wrap"><table class="data"><thead><tr><th>Metric</th><th class="num">Opened</th><th class="num">Submitted</th><th class="num">Funded</th><th class="num">Total</th></tr></thead><tbody>${tr}</tbody></table></div></div>`;
   }
 
   // Product mix: counts by stage and total revenue per product for the week.
@@ -239,7 +239,7 @@ window.RWG = window.RWG || {};
     }).join('');
     return `<div class="card"><div class="card-head"><h3>Product mix</h3>
         <span class="sub">Click a figure for its cases, or a product name for what it counts</span></div>
-      <div class="table-wrap"><table class="data"><thead><tr><th>Product</th><th class="num">Opened</th><th class="num">Submitted</th><th class="num">Closed</th><th class="num">Revenue</th></tr></thead><tbody>${tr}</tbody></table></div></div>`;
+      <div class="table-wrap"><table class="data"><thead><tr><th>Product</th><th class="num">Opened</th><th class="num">Submitted</th><th class="num">Funded</th><th class="num">Revenue</th></tr></thead><tbody>${tr}</tbody></table></div></div>`;
   }
 
   // A person's weekly goals vs actuals (the old "My Week" card, management side).
@@ -252,8 +252,8 @@ window.RWG = window.RWG || {};
     const rows = [
       { label: 'Opportunities opened', val: b.Opened.length, target: g.opps },
       { label: 'New business submitted', val: b.Submitted.length, target: g.nbSub },
-      { label: 'New business closed', val: b.Closed.length, target: g.nbClosed },
-      { label: 'Annualized premium closed', val: annClosed, target: g.closeAnnualizedPremium || 0, money: true }
+      { label: 'New business funded', val: b.Closed.length, target: g.nbClosed },
+      { label: 'Annualized premium funded', val: annClosed, target: g.closeAnnualizedPremium || 0, money: true }
     ];
     let met = 0;
     const body = rows.map(r => {
@@ -332,10 +332,10 @@ window.RWG = window.RWG || {};
     const pacePct = pace ? Math.min(100, Math.round(100 * t.annClosed / pace)) : 0;
 
     const glance = `<div class="grid rp-glance">
-      ${statCard('Annualized premium (closed)', money(t.annClosed))}
-      ${statCard('Revenue closed', money(t.revClosed))}
-      ${statCard('FYC closed', money(t.fycClosed))}
-      ${statCard('Cases closed', String(t.closed))}
+      ${statCard('Annualized premium (funded)', money(t.annClosed))}
+      ${statCard('Revenue funded', money(t.revClosed))}
+      ${statCard('FYC funded', money(t.fycClosed))}
+      ${statCard('Cases funded', String(t.closed))}
     </div>`;
 
     const rows = Object.keys(agents).map(k => agents[k]).sort((a, b) => b.annClosed - a.annClosed);
@@ -376,7 +376,7 @@ window.RWG = window.RWG || {};
       <div class="card">
         <div class="card-head"><h3>By agent, this week</h3><span class="sub">Sorted by annualized premium &middot; click a name or a count</span></div>
         <div class="table-wrap"><table class="data">
-          <thead><tr><th>Agent</th><th class="num">Opened</th><th class="num">Subm.</th><th class="num">Closed</th><th class="num">Ann. premium</th><th class="num">Revenue</th><th class="num">Pace</th></tr></thead>
+          <thead><tr><th>Agent</th><th class="num">Opened</th><th class="num">Subm.</th><th class="num">Funded</th><th class="num">Ann. premium</th><th class="num">Revenue</th><th class="num">Pace</th></tr></thead>
           <tbody>${lead}${teamRow}</tbody>
         </table></div>
       </div>` + mixTable(week, '__team__') + club;
@@ -398,9 +398,9 @@ window.RWG = window.RWG || {};
     const pct = target ? Math.min(100, Math.round(100 * annClosed / target)) : 0;
 
     const glance = `<div class="grid rp-glance">
-      ${statCard('Annualized premium (closed)', money(annClosed))}
-      ${statCard('Revenue closed', money(revClosed))}
-      ${statCard('FYC closed', money(fycClosed))}
+      ${statCard('Annualized premium (funded)', money(annClosed))}
+      ${statCard('Revenue funded', money(revClosed))}
+      ${statCard('FYC funded', money(fycClosed))}
       ${statCard('Pace to goal', target ? pct + '%' : '—')}
     </div>`;
 
@@ -457,7 +457,7 @@ window.RWG = window.RWG || {};
         ${m ? `<td class="num"><b>${money(m.fn(c))}</b></td>` : ''}
       </tr>`).join('');
     const head = label
-      ? `<div class="card-head" style="margin:18px 0 10px"><h3 style="font-size:15px">${esc(label)}</h3><span class="sub">${list.length}</span></div>`
+      ? `<div class="card-head" style="margin:18px 0 10px"><h3 style="font-size:15px">${esc(label === 'Closed' ? 'Funded' : label)}</h3><span class="sub">${list.length}</span></div>`
       : '';
     return head + `<div class="table-wrap"><table class="data">
       <thead><tr><th>Client</th><th>Product</th><th>Agents</th><th class="num">Amount / AUM</th><th class="num">Ann. premium</th><th class="num">Revenue</th>${extra}</tr></thead>

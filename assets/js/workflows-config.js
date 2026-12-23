@@ -31,8 +31,8 @@
    Triggers: a template may declare the bucket that starts it
    (Submitted = written, fired from the pipeline board; Closed =
    confirmed by a partner, fired from the close review). Templates
-   without a trigger — FRS Rollover, Annual Review — launch only by
-   hand from the household's ▶ Workflow button.
+   without a trigger launch by hand from the household's ▶ Workflow
+   button (FRS Rollover), or are booked for a date (Client Review).
    ============================================================ */
 window.RWG = window.RWG || {};
 
@@ -54,12 +54,17 @@ RWG.wf = (function () {
         trigger: { bucket: 'Submitted', products: ['wl', 'term', 'di', 'ltc'] },
         related: 'case',
         steps: [
+          /* A yes is Application now (Jan '27), and at a yes we do not have
+             the Social Security number yet. Gathering comes first, and the
+             portal waits for it — otherwise the case manager is told to
+             enter an application tomorrow with nothing to enter. */
+          { id: 'gather',    title: 'Collect what the application needs: Social Security number, license, beneficiaries, documents', owner: 'advisor', dueDays: 7, stage: 'application' },
           // `after` chains a step to another: it cannot be checked off
           // until the step it waits for is done — and its dueDays count
           // from the moment that step IS done, not from launch. Signed
           // application ticked today, medical due tomorrow — whether the
           // signature took two days or two weeks.
-          { id: 'carrier',   title: 'Enter the application in the carrier portal — confirm in good order', owner: 'casemanager', dueDays: 1,  stage: 'application' },
+          { id: 'carrier',   title: 'Enter the application in the carrier portal — confirm in good order', owner: 'casemanager', dueDays: 1,  after: 'gather', stage: 'application' },
           { id: 'medical',   title: 'Order and schedule the medical exam',                                  owner: 'casemanager', dueDays: 1,  after: 'carrier', stage: 'waiting-sig' },
           { id: 'chase-uw',  title: 'Chase underwriting requirements (APS, labs) — check weekly',           owner: 'casemanager', dueDays: 10, stage: 'medical-uw' },
           { id: 'offer',     title: 'Review the offer / rating with the client',                            owner: 'advisor',     dueDays: 21, stage: 'approval' },
@@ -78,9 +83,10 @@ RWG.wf = (function () {
         trigger: { bucket: 'Submitted', products: ['annuity'] },
         related: 'case',
         steps: [
-          { id: 'suitability', title: 'Suitability and disclosure paperwork complete',                    owner: 'advisor',     dueDays: 1,  stage: 'application' },
-          { id: 'submit',      title: 'Submit the application to the carrier',                            owner: 'casemanager', dueDays: 2,  stage: 'application' },
-          { id: 'transfer',    title: 'Initiate the transfer / 1035 exchange paperwork',                  owner: 'casemanager', dueDays: 3,  stage: 'financial-uw' },
+          { id: 'gather',      title: 'Collect what the application needs: Social Security number, license, beneficiaries, statements', owner: 'advisor', dueDays: 7, stage: 'application' },
+          { id: 'suitability', title: 'Suitability and disclosure paperwork complete',                    owner: 'advisor',     dueDays: 1,  after: 'gather', stage: 'application' },
+          { id: 'submit',      title: 'Submit the application to the carrier',                            owner: 'casemanager', dueDays: 1,  after: 'suitability', stage: 'application' },
+          { id: 'transfer',    title: 'Initiate the transfer / 1035 exchange paperwork',                  owner: 'casemanager', dueDays: 1,  after: 'submit', stage: 'financial-uw' },
           { id: 'funds',       title: 'Track incoming funds until received',                              owner: 'casemanager', dueDays: 14, stage: 'funding' },
           { id: 'issued',      title: 'Contract issued — confirm allocations match the illustration',     owner: 'casemanager', dueDays: 18, required: true, gate: 'Closed' },
           { id: 'a360',        title: 'Upload the contract and suitability file to A360',                 owner: 'casemanager', dueDays: 19 }
@@ -103,7 +109,9 @@ RWG.wf = (function () {
       {
         id: 'plan-new', name: 'Financial Plan',
         desc: 'Engagement letter to plan delivery.',
-        trigger: { bucket: 'Submitted', products: ['plan'] },
+        // Submitted starts at the yes, but this checklist starts where it
+        // always has: once the engagement letter is out.
+        trigger: { bucket: 'Submitted', products: ['plan'], fromStage: 'waiting-sig-pay' },
         related: 'case',
         steps: [
           { id: 'engagement', title: 'Confirm the engagement letter is signed and the fee collected',     owner: 'casemanager', dueDays: 1 },
@@ -136,19 +144,22 @@ RWG.wf = (function () {
           { id: 'family',        title: 'Add spouse, kids and key dates to the household',                owner: 'casemanager', dueDays: 5 },
           { id: 'advisorstream', title: 'Confirm the AdvisorStream subscription',                         owner: 'casemanager', dueDays: 5 },
           { id: 'coverage',      title: 'Beneficiary and coverage cross-check — what is still uncovered?', owner: 'advisor',    dueDays: 14 },
-          { id: 'first-review',  title: 'Book the first review meeting',                                  owner: 'casemanager', dueDays: 30 }
+          { id: 'first-review',  title: 'Hold the Funding Meeting, then record it on the opportunity (it books the next client review)', owner: 'advisor', dueDays: 30 }
         ]
       },
       {
-        id: 'annual-review', name: 'Annual Review',
-        desc: 'Manual launch, once a year per household.',
+        /* Replaces the Annual Review (Jan '27). The id stays, because the
+           reviews already on people's lists carry it. The Funding Meeting
+           starts the clock and holding one review books the next: see
+           scheduleReview() and afterReview() in modules/oppflow.js. */
+        id: 'annual-review', name: 'Client Review',
+        desc: 'Every quarter while something is waiting, two or three times a year after that. Starts at the Funding Meeting.',
         trigger: null,
         related: 'household',
         steps: [
-          { id: 'packet',  title: 'Pull statements and build the review packet',                          owner: 'casemanager', dueDays: 5 },
-          { id: 'confirm', title: 'Confirm the review appointment',                                       owner: 'casemanager', dueDays: 7 },
-          { id: 'run',     title: 'Run the review — log every new opportunity as a case',                 owner: 'advisor',     dueDays: 14 },
-          { id: 'update',  title: 'Update key dates, beneficiaries and household notes',                  owner: 'casemanager', dueDays: 16 }
+          { id: 'confirm', title: 'Book the client review and put it on your calendar',                   owner: 'advisor',     dueDays: 0 },
+          { id: 'packet',  title: 'Pull statements and build the review packet',                          owner: 'casemanager', dueDays: 14 },
+          { id: 'run',     title: 'Hold the client review: what is waiting, referrals and family',        owner: 'advisor',     dueDays: 21 }
         ]
       }
     ]
@@ -173,6 +184,28 @@ RWG.wf = (function () {
         const ds = dt.steps.find(x => x.id === st.id);
         if (ds && ds.after) { st.after = ds.after; st.dueDays = ds.dueDays; }
       });
+    });
+    /* January 2027. A stored copy gets the same corrections, and only
+       where it still reads as the old default — a checklist somebody
+       rewrote on purpose is theirs. */
+    (c.templates || []).forEach(t => {
+      const dt = DEFAULTS.templates.find(x => x.id === t.id);
+      if (!dt || dt === t) return;
+      const copy = (x) => JSON.parse(JSON.stringify(x));
+      const has = (id) => (t.steps || []).some(x => x.id === id);
+      if ((t.id === 'life-new' || t.id === 'annuity-new') && !has('gather')) {
+        t.steps.unshift(copy(dt.steps.find(x => x.id === 'gather')));
+      }
+      if (t.id === 'plan-new' && t.trigger && !t.trigger.fromStage) t.trigger.fromStage = dt.trigger.fromStage;
+      if (t.id === 'onboarding') (t.steps || []).forEach(x => {
+        // Both wordings it has had: the default, and the one saved in Settings.
+        if (x.id !== 'first-review' || !/^Book the (first review meeting|quat?r?terly review)$/i.test(x.title)) return;
+        const ds = dt.steps.find(d => d.id === 'first-review');
+        x.title = ds.title; x.owner = ds.owner;
+      });
+      if (t.id === 'annual-review' && t.name === 'Annual Review') {
+        t.name = dt.name; t.desc = dt.desc; t.steps = copy(dt.steps);
+      }
     });
     if (!(c.templates || []).some(t => t.id === 'policy-delivery')) {
       const tpl = DEFAULTS.templates.find(t => t.id === 'policy-delivery');
@@ -333,7 +366,9 @@ RWG.wf = (function () {
         status: already ? 'done' : 'open',
         doneAt: already ? Date.now() : null,
         assigneeUid: who.uid, assigneeName: who.name,
-        dueDate: dueKey(start, est(s)),
+        // `due` pins real dates: a review is booked for a day, not for a
+        // number of days after somebody clicked.
+        dueDate: (opts.due && opts.due[s.id]) || dueKey(start, est(s)),
         relatedType: rel.type, relatedId: rel.id, relatedLabel: rel.label,
         // A step is ABOUT the case and FOR the person. Carrying the contact
         // is what puts an underwriting step on that client's record — open
@@ -366,6 +401,11 @@ RWG.wf = (function () {
       const trg = tpl.trigger; if (!trg) return false;
       if (trg.bucket !== bucket) return false;
       if (trg.products && trg.products.indexOf(c.product) < 0) return false;
+      if (trg.fromStage) {
+        const ids = P().pipelineForProduct(c.product).stages.map(x => x.id);
+        const from = ids.indexOf(trg.fromStage);
+        if (from >= 0 && ids.indexOf(P().stageForCase(c)) < from) return false;
+      }
       return !hasRun(tpl.id, keyFor(tpl, c, c.householdId));
     });
   }
